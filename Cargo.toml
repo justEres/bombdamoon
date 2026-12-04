@@ -1,0 +1,56 @@
+[package]
+name = "bombdamoon"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bevy_embedded_assets = "0.17.0"
+getrandom = { version = "0.4", features = ["wasm_js"] }
+
+# Laufzeit-Performance statt minimaler Codegröße. Die Verteilung wird mit UPX
+# komprimiert, Entwicklungsbuilds bleiben unverändert und gut debuggbar.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+strip = "symbols"
+
+# wasm-bindgen benötigt die WASM-Feature-Metadaten, die strip="symbols" entfernt.
+# Laufzeit-Optimierungen bleiben identisch mit dem nativen Release.
+[profile.web]
+inherits = "release"
+strip = "debuginfo"
+
+[dependencies.bevy]
+version = "0.20.1"
+default-features = false
+# Window, UI rendering, text, state, and button input only.
+features = [
+    "default_app",
+    "std",
+    "bevy_winit",
+    "bevy_ui_render",
+    "bevy_ui_widgets",
+    "ui_picking",
+    "mouse",
+    "keyboard",
+    "default_font",
+    # Für spätere Gebäude-Sprites, UI-Texturen und Animationen.
+    "png",
+    "bevy_audio",
+    "vorbis",
+]
+
+# Native Fenster und Threads gehören nicht in den Browser-Build.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.bevy]
+version = "0.20.1"
+default-features = false
+features = ["multi_threaded", "wayland", "x11"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.bevy]
+version = "0.20.1"
+default-features = false
+features = ["web", "webgl2"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"

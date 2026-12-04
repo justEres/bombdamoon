@@ -1,0 +1,8 @@
+# Relativ zum Projekt, unabhängig vom Aufrufordner und CARGO_TARGET_DIR.
+[env]
+BEVY_ASSET_PATH = { value = "assets", relative = true }
+
+# Die Microsoft-C-Laufzeit statisch linken: kein separates VC-Redistributable
+# neben der EXE erforderlich. Windows-System-DLLs bleiben Betriebssystembestandteile.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

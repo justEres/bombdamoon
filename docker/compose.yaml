@@ -1,0 +1,10 @@
+services:
+  bombdamoon:
+    image: bombdamoon:web-amd64
+    container_name: bombdamoon
+    restart: unless-stopped
+    ports:
+      - "48763:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777

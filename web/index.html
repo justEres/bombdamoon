@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bomb da moon</title>
+  <!-- Trunk baut denselben Rust-Einstiegspunkt für wasm32 statt für den Desktop.
+       Assets inklusive Schrift sind bereits im WASM eingebettet. -->
+  <link data-trunk rel="rust" href="../Cargo.toml" data-bin="bombdamoon" data-wasm-opt="3" data-initializer="initializer.js">
+  <style>
+    :root { color-scheme: dark; background: #261c17; color: #f4e0ba; }
+    body { margin: 0; padding: 20px; font: 15px system-ui, sans-serif; }
+    main { width: 1000px; margin: auto; }
+    h1 { font-size: 20px; margin: 0 0 12px; }
+    canvas { display: block; outline: none; box-shadow: 0 6px 28px #0008; }
+    .game-stage { position: relative; }
+    #start-game {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      padding: 14px 28px; border: 2px solid #ffcc45; border-radius: 6px;
+      background: #65452c; color: #fff2d1; font: inherit; font-size: 20px; cursor: pointer;
+    }
+    p { color: #c5ad88; }
+    @media (max-width: 1040px) { main { margin: 0; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Bomb da moon</h1>
+    <p id="loading" role="status">Spiel wird geladen …</p>
+    <!-- Feste logische Auflösung wie im Desktop-Spiel. Kein CSS-Stretching:
+         dadurch stimmen Button-Flächen und Mauspositionen auch bei HiDPI. -->
+    <div class="game-stage">
+      <canvas id="bombdamoon" width="1000" height="750" tabindex="0" aria-label="Bomb da moon – Factory Game"></canvas>
+      <button id="start-game" type="button" hidden>Spiel öffnen</button>
+    </div>
+    <p>Bauplatz wählen, Fabrik aufbauen und den Mond mit Uran-Raketen treffen.</p>
+    <noscript>Dieses Spiel benötigt JavaScript und WebGL2.</noscript>
+  </main>
+</body>
+</html>

@@ -1,0 +1,4 @@
+/target
+/dist
+.VSCodeCounter
+Cargo.lock
