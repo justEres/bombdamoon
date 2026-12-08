@@ -1,74 +1,83 @@
 # Gemessene Spielwege
 
 Erzeugt mit `cargo test balance_report -- --ignored --nocapture`.
-32 Seeds je Modus, feste 0,1-s-Simulation, Bedienentscheidungen alle 5 s.
-Keine geschenkten Ressourcen, alle Käufe über GameAction.
-Referenz-Script: `src/game/balance_report.rs`.
+32 Seeds je Fall (seed × 7919), feste 0,1-s-Simulation, Bedienentscheidungen alle 5 s.
+Keine geschenkten Ressourcen; Bau, Upgrades, Brennstoff, Handel und Raketen über GameAction.
+Browser-Autopilot trifft nach maximal 5 s durch Game.step.
+Wolken überdecken nach 3 s die Sonne, bleiben bis zum Abschuss und kehren nach jeder Nacht zurück.
 
-| Modus | Strategie | Min. | Median | Max. | Siege | kompletter Ausbauplan |
-|---|---|---:|---:|---:|---:|---:|
-| Leicht | mit Reaktor | 11.22 | 11.22 | 12.22 | 32/32 | 32/32 |
-| Leicht | ohne Reaktor | 9.55 | 9.55 | 10.55 | 32/32 | 32/32 |
-| Normal | mit Reaktor | 14.13 | 14.30 | 15.30 | 32/32 | 32/32 |
-| Normal | ohne Reaktor | 12.47 | 12.63 | 13.72 | 32/32 | 32/32 |
-| Schwer | mit Reaktor | 16.63 | 17.84 | 18.72 | 32/32 | 32/32 |
-| Schwer | ohne Reaktor | 17.38 | 18.05 | 19.22 | 32/32 | 24/32 |
+| Modus | Strategie | Wolke | Min. | Median | Max. | Siege | Wolkenschüsse Ø | Schatten s Ø | Rückkehrtage Σ |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Leicht | Reaktor | abschießen | 9.83 | 10.92 | 11.08 | 32/32 | 0.38 | 3.3 | 1 |
+| Leicht | Reaktor | ignorieren | 9.83 | 10.92 | 11.42 | 32/32 | 0.00 | 37.7 | 20 |
+| Leicht | Solar | abschießen | 9.25 | 9.25 | 10.92 | 32/32 | 0.34 | 2.5 | 2 |
+| Leicht | Solar | ignorieren | 9.25 | 9.25 | 9.50 | 32/32 | 0.00 | 25.0 | 12 |
+| Normal | Reaktor | abschießen | 12.83 | 12.83 | 14.42 | 32/32 | 0.59 | 10.1 | 4 |
+| Normal | Reaktor | ignorieren | 12.83 | 12.83 | 14.50 | 32/32 | 0.00 | 95.2 | 57 |
+| Normal | Solar | abschießen | 11.33 | 11.50 | 13.50 | 32/32 | 0.56 | 4.1 | 1 |
+| Normal | Solar | ignorieren | 11.33 | 11.50 | 18.83 | 32/32 | 0.00 | 93.2 | 56 |
+| Schwer | Reaktor | abschießen | 15.67 | 18.08 | 26.17 | 32/32 | 0.81 | 98.0 | 81 |
+| Schwer | Reaktor | ignorieren | 15.67 | 17.62 | 29.25 | 32/32 | 0.00 | 235.7 | 179 |
+| Schwer | Solar | abschießen | 15.42 | 16.75 | 22.08 | 32/32 | 0.91 | 30.5 | 26 |
+| Schwer | Solar | ignorieren | 15.42 | 18.25 | 39.83 | 32/32 | 0.00 | 383.7 | 298 |
 
-Alle Reaktor-Spielwege verbrauchen tatsächlich zwei bezahlte Brennstoffladungen.
-Ohne-Reaktor-Spielwege lassen Bau und Laufzeit-Upgrade des Reaktors aus; alle anderen
-Schritte sind gleich. Ein unvollständiger Ausbauplan bei bereits erreichtem Sieg
-ist kein verlorener Lauf. Diese Wege sind Referenzen, kein Beweis für eine optimale Strategie.
+## Vergleich gleich langer Tag-/Nachtphasen auf Normal
 
-## Markt: tatsächliche Rust-Regeln
+Alle übrigen Regeln und derselbe Controller bleiben gleich. 32 Seeds je Fall.
 
-128 Seeds × 7.200 Sekunden, 921600 Kursticks.
+| Modus | Strategie | Wolke | Min. | Median | Max. | Siege | Wolkenschüsse Ø | Schatten s Ø | Rückkehrtage Σ |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Normal (30 s) | Reaktor | abschießen | 12.58 | 12.83 | 15.92 | 32/32 | 0.84 | 30.0 | 31 |
+| Normal (30 s) | Reaktor | ignorieren | 12.58 | 13.00 | 17.58 | 32/32 | 0.00 | 153.2 | 151 |
+| Normal (30 s) | Solar | abschießen | 11.00 | 11.58 | 13.00 | 32/32 | 0.88 | 4.6 | 3 |
+| Normal (30 s) | Solar | ignorieren | 11.58 | 11.83 | 32.58 | 32/32 | 0.00 | 225.4 | 228 |
+| Normal (45 s) | Reaktor | abschießen | 12.83 | 12.83 | 14.42 | 32/32 | 0.59 | 10.1 | 4 |
+| Normal (45 s) | Reaktor | ignorieren | 12.83 | 12.83 | 14.50 | 32/32 | 0.00 | 95.2 | 57 |
+| Normal (45 s) | Solar | abschießen | 11.33 | 11.50 | 13.50 | 32/32 | 0.56 | 4.1 | 1 |
+| Normal (45 s) | Solar | ignorieren | 11.33 | 11.50 | 18.83 | 32/32 | 0.00 | 93.2 | 56 |
+| Normal (60 s) | Reaktor | abschießen | 13.08 | 13.08 | 14.00 | 32/32 | 0.47 | 2.4 | 0 |
+| Normal (60 s) | Reaktor | ignorieren | 13.08 | 13.08 | 13.42 | 32/32 | 0.00 | 52.2 | 19 |
+| Normal (60 s) | Solar | abschießen | 11.08 | 11.83 | 13.08 | 32/32 | 0.31 | 3.2 | 1 |
+| Normal (60 s) | Solar | ignorieren | 11.08 | 11.83 | 16.00 | 32/32 | 0.00 | 37.4 | 14 |
 
-- Mittlerer Spotkurs: 0.9986.
-- 5.–95. Preisperzentil: 0.704–1.299.
-- Phasenmedian: 125 Sekunden; Mittel: 129.1 Sekunden.
-- 10.–90. Phasenperzentil: 14–249 Sekunden.
+Zwei bezahlte Reaktorladungen je Kernroute; Solar lässt nur Reaktorbau und dessen Laufzeit-Upgrade aus. Sechs Panels, Mine Stufe 2 und Zentrifuge Stufe 3 bilden den gemeinsamen Plan. Die letzten Solar-Upgrades sind optional, falls der Sieg früher eintritt. Kein zukünftiger Kurs ist bekannt; alle 5 s wird nur Energie oberhalb der Betriebsreserve verkauft.
 
-Phasen werden nur für die Messung mit ±0,025 Hysterese gezählt.
-Unvollständige Anfangs-/Endphasen werden nicht in die Phasenlängen aufgenommen.
-Diese Auswertung greift nicht in die Kursgenerierung ein.
-
-## Beispiel: Normal, Seed 7919, mit Reaktor
+## Beispiel: Normal, Seed 7919, Reaktor, Wolken abschießen
 
 ```text
 0s: Build(Solar)
 0s: Build(Solar)
 0s: Build(Solar)
 0s: Build(Mine)
-45s: Build(Solar)
-80s: Build(Solar)
-110s: Upgrade { secondary: false }
-130s: Build(Solar)
-185s: Build(Centrifuge)
-205s: Veredelung gestartet
-250s: Veredelung gestartet
-295s: Veredelung gestartet
-340s: Veredelung gestartet
-385s: Veredelung gestartet
-415s: Build(Reactor)
-415s: Reaktorladung 1
-435s: Veredelung gestartet
-475s: Reaktorladung 2
-480s: Upgrade { secondary: false }
-480s: Upgrade { secondary: false }
-480s: Rakete 1 (4 U235)
-490s: Upgrade { secondary: false }
-500s: Upgrade { secondary: true }
-515s: Veredelung gestartet
-535s: Upgrade { secondary: true }
-535s: Upgrade { secondary: false }
-575s: Veredelung gestartet
-615s: Rakete 2 (4 U235)
-635s: Veredelung gestartet
-675s: Rakete 3 (4 U235)
+20s: Build(Solar)
+35s: Build(Solar)
+50s: Upgrade { secondary: false }
+100s: Build(Solar)
+120s: Build(Centrifuge)
+200s: Build(Reactor)
+200s: Veredelung gestartet
+230s: Upgrade { secondary: false }
+245s: Reaktorladung 1
+245s: Veredelung gestartet
+265s: Upgrade { secondary: false }
+285s: Upgrade { secondary: false }
+295s: Upgrade { secondary: true }
+300s: Veredelung gestartet
+305s: Upgrade { secondary: true }
+310s: Upgrade { secondary: false }
+320s: Reaktorladung 2
+340s: Rakete 1 (4 U235)
+380s: Veredelung gestartet
+440s: Veredelung gestartet
+495s: Rakete 2 (4 U235)
+505s: Veredelung gestartet
+560s: bezahlter Wolkenschuss
+570s: Veredelung gestartet
+585s: Rakete 4 (4 U235)
+630s: Veredelung gestartet
+675s: Rakete 5 (4 U235)
 695s: Veredelung gestartet
-735s: Rakete 4 (4 U235)
-755s: Veredelung gestartet
-815s: Veredelung gestartet
-855s: Rakete 5 (4 U235)
-Sieg nach 858.0 Sekunden
+760s: Veredelung gestartet
+765s: Rakete 6 (4 U235)
+Sieg nach 770.0 Sekunden
 ```

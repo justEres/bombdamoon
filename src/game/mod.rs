@@ -5,9 +5,12 @@ mod actions;
 mod balance_report;
 pub mod buildings;
 pub mod market;
+#[cfg(test)]
+mod research;
 mod simulation;
 #[cfg(test)]
 mod tests;
+pub mod weather;
 
 use crate::{app_state::AppState, balance::*};
 pub use actions::GameAction;
@@ -41,12 +44,22 @@ pub struct Wallet {
     pub u235: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RocketTarget {
+    Moon,
+    Cloud,
+}
+
 #[derive(Debug)]
 pub struct Mission {
     pub moon_health: f64,
     pub cargo: u64,
     pub flight_remaining: f64,
+    pub flight_total: f64,
+    pub target: RocketTarget,
     pub pending_damage: f64,
+    pub flying_cargo: u64,
+    pub cloud_impacts: u32,
     pub launches: u32,
     /// Jeder echte Einschlag zählt, auch wenn seitdem kein Renderframe lief.
     pub impacts: u32,
@@ -59,11 +72,14 @@ pub struct Game {
     pub difficulty: Difficulty,
     pub seed: u64,
     pub started: bool,
+    pub leaderboard_requested: bool,
+    pub browser_autopilot: bool,
     pub elapsed_seconds: f64,
     pub wallet: Wallet,
     pub slots: [Option<Building>; SLOT_COUNT],
     pub selected: Option<usize>,
     pub market: Market,
+    pub weather: weather::Weather,
     pub mission: Mission,
     pub notice: String,
     pub pending_sounds: Vec<SoundCue>,
@@ -83,6 +99,8 @@ impl Game {
             difficulty,
             seed,
             started: false,
+            leaderboard_requested: false,
+            browser_autopilot: cfg!(target_arch = "wasm32"),
             elapsed_seconds: 0.0,
             wallet: Wallet {
                 money: difficulty.balance().start_money,
@@ -93,11 +111,16 @@ impl Game {
             slots: [None; SLOT_COUNT],
             selected: None,
             market: Market::new(difficulty, seed),
+            weather: weather::Weather::new_for(difficulty, seed),
             mission: Mission {
                 moon_health: MOON_MAX_HEALTH,
                 cargo: 0,
                 flight_remaining: 0.0,
+                flight_total: ROCKET_FLIGHT_SECONDS,
+                target: RocketTarget::Moon,
                 pending_damage: 0.0,
+                flying_cargo: 0,
+                cloud_impacts: 0,
                 launches: 0,
                 impacts: 0,
             },

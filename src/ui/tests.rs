@@ -72,9 +72,10 @@ fn victory_restart_resets_resources_and_resumes_playing() {
     {
         let mut game = app.world_mut().resource_mut::<Game>();
         game.wallet.u235 = (MOON_MAX_HEALTH / ROCKET_DAMAGE_PER_U235).ceil() as u64;
+        game.step(WEATHER_DAY_SECONDS); // Der Mond ist nur nachts ein gültiges Ziel.
         game.act(GameAction::LoadAll);
         game.act(GameAction::Launch);
-        game.step(ROCKET_FLIGHT_SECONDS);
+        assert!(game.hit_moon()); // Treffer kommen jetzt aus der tatsächlichen Kollision.
     }
     app.world_mut()
         .resource_mut::<Time<Fixed>>()
@@ -439,6 +440,25 @@ fn end_screen_waits_for_the_explosion_and_shows_time_and_difficulty() {
                 && text.0 == "Schwierigkeit: Schwer")
     );
     assert_eq!(app.world().resource::<Game>().elapsed_seconds, 754.3);
+    let leaderboard = app
+        .world_mut()
+        .query::<(Entity, &ActionButton)>()
+        .iter(app.world())
+        .find_map(|(id, b)| matches!(b.0, GameAction::OpenLeaderboard).then_some(id))
+        .unwrap();
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(leaderboard)
+            .is_none()
+    );
+    app.world_mut().trigger(Activate {
+        entity: leaderboard,
+    });
+    assert!(app.world().resource::<Game>().leaderboard_requested);
+    assert_eq!(
+        *app.world().resource::<State<AppState>>().get(),
+        AppState::Won
+    );
     let configure = app
         .world_mut()
         .query::<(Entity, &ActionButton)>()
@@ -487,4 +507,167 @@ fn grid_start_button_operates_its_own_slot_without_changing_selection() {
     let game = app.world().resource::<Game>();
     assert!(game.slots[4].unwrap().enabled);
     assert_eq!(game.selected, Some(0));
+}
+
+#[test]
+fn weather_header_and_solar_recipe_follow_real_day_and_night_output() {
+    use crate::balance::WEATHER_DAY_SECONDS;
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        StatesPlugin,
+        AppStatePlugin,
+        GameplayPlugin,
+        GameUiPlugin,
+    ));
+    app.world_mut()
+        .resource_mut::<Game>()
+        .act(GameAction::Select(0));
+    app.update();
+    let output = |app: &mut App| {
+        app.world_mut()
+            .query::<(&text::LiveText, &Text)>()
+            .iter(app.world())
+            .find_map(|(kind, text)| {
+                matches!(kind, text::LiveText::SolarOutput(1)).then_some(text.0.clone())
+            })
+            .unwrap()
+    };
+    assert_eq!(output(&mut app), "+2,0");
+    app.world_mut()
+        .resource_mut::<Game>()
+        .step(WEATHER_DAY_SECONDS);
+    app.update();
+    assert_eq!(output(&mut app), "+0,2");
+    assert!(
+        app.world_mut()
+            .query::<(&text::LiveText, &Text)>()
+            .iter(app.world())
+            .any(|(kind, text)| matches!(kind, text::LiveText::Weather)
+                && text.0.contains("NACHT")
+                && text.0.contains("10%"))
+    );
+}
+
+#[test]
+fn automation_switch_remains_clickable_without_resources_and_during_paid_batch() {
+    use crate::{balance::*, game::Building};
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        StatesPlugin,
+        AppStatePlugin,
+        GameplayPlugin,
+        GameUiPlugin,
+    ));
+    {
+        let mut game = app.world_mut().resource_mut::<Game>();
+        game.slots[0] = Some(Building::new(BuildingKind::Centrifuge));
+        game.selected = Some(0);
+        game.wallet.money = 10_000;
+    }
+    app.update();
+    let find_control = |app: &mut App| {
+        app.world_mut()
+            .query::<(Entity, &ActionButton)>()
+            .iter(app.world())
+            .find_map(|(id, b)| matches!(b.0, GameAction::Operate(0)).then_some(id))
+            .unwrap()
+    };
+    let control = find_control(&mut app);
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(control)
+            .is_none()
+    );
+    app.world_mut().trigger(Activate { entity: control });
+    app.update();
+    assert!(app.world().resource::<Game>().slots[0].unwrap().enabled);
+    {
+        let mut game = app.world_mut().resource_mut::<Game>();
+        game.wallet.energy = CENTRIFUGE_ENERGY_COST;
+        game.wallet.u238 = CENTRIFUGE_U238_COST;
+        game.step(0.1);
+    }
+    app.update();
+    assert!(
+        app.world().resource::<Game>().slots[0]
+            .unwrap()
+            .batch_active
+    );
+    let upgrade = app
+        .world_mut()
+        .query::<(Entity, &ActionButton)>()
+        .iter(app.world())
+        .find_map(|(id, b)| matches!(b.0, GameAction::Upgrade { secondary: false }).then_some(id))
+        .unwrap();
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(upgrade)
+            .is_none()
+    );
+    app.world_mut().trigger(Activate { entity: upgrade });
+    app.update();
+    assert_eq!(app.world().resource::<Game>().slots[0].unwrap().level, 2);
+    let control = find_control(&mut app);
+    app.world_mut().trigger(Activate { entity: control });
+    app.update();
+    let building = app.world().resource::<Game>().slots[0].unwrap();
+    assert!(!building.enabled);
+    assert!(building.batch_active);
+    assert_eq!(text::operation_caption(&building), "Auto: AUS");
+}
+
+#[test]
+fn rocket_footer_uses_icons_and_preserves_load_and_unload_actions() {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        StatesPlugin,
+        AppStatePlugin,
+        GameplayPlugin,
+        GameUiPlugin,
+    ));
+    app.world_mut().resource_mut::<Game>().wallet.u235 = 3;
+    app.update();
+    let find = |app: &mut App, predicate: fn(GameAction) -> bool| {
+        app.world_mut()
+            .query::<(Entity, &ActionButton)>()
+            .iter(app.world())
+            .find_map(|(id, b)| predicate(b.0).then_some(id))
+            .unwrap()
+    };
+    let one = find(&mut app, |a| matches!(a, GameAction::LoadOne));
+    let all = find(&mut app, |a| matches!(a, GameAction::LoadAll));
+    let unload = find(&mut app, |a| matches!(a, GameAction::Unload));
+    let launch = find(&mut app, |a| matches!(a, GameAction::Launch));
+    for id in [one, all, unload, launch] {
+        let children = app.world().get::<Children>(id).unwrap();
+        assert!(
+            children
+                .iter()
+                .any(|child| app.world().get::<ImageNode>(child).is_some()),
+            "Raketenaktion braucht ein Icon"
+        );
+    }
+    let one_color = app.world().get::<BackgroundColor>(one).unwrap().0;
+    assert_ne!(
+        one_color,
+        app.world().get::<BackgroundColor>(unload).unwrap().0
+    );
+    assert_ne!(
+        one_color,
+        app.world().get::<BackgroundColor>(launch).unwrap().0
+    );
+    app.world_mut().trigger(Activate { entity: one });
+    app.update();
+    assert_eq!(app.world().resource::<Game>().mission.cargo, 1);
+    assert_eq!(app.world().resource::<Game>().wallet.u235, 2);
+    app.world_mut().trigger(Activate { entity: all });
+    app.update();
+    assert_eq!(app.world().resource::<Game>().mission.cargo, 3);
+    app.world_mut().trigger(Activate { entity: unload });
+    app.update();
+    assert_eq!(app.world().resource::<Game>().mission.cargo, 0);
+    assert_eq!(app.world().resource::<Game>().wallet.u235, 3);
 }

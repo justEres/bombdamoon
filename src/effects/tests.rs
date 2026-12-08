@@ -1,7 +1,7 @@
 use super::rocket::{ROCKET_FPS, rocket_rect};
 use super::*;
 use crate::{
-    balance::ROCKET_FLIGHT_SECONDS,
+    balance::WEATHER_DAY_SECONDS,
     game::{GameAction, SoundCue},
 };
 
@@ -30,12 +30,14 @@ fn every_real_impact_restarts_animation_and_emits_one_boom_even_at_victory() {
     let mut game = Game::default();
     let mut animation = ImpactAnimation::default();
     game.mission.moon_health = 20.0;
+    game.weather.elapsed = WEATHER_DAY_SECONDS;
     for health in [10.0, 0.0] {
         game.wallet.u235 = 1;
         game.act(GameAction::LoadAll);
         game.act(GameAction::Launch);
         // Kein Darstellungsframe während des gesamten Flugs nötig.
-        game.step(ROCKET_FLIGHT_SECONDS);
+        game.step(1.);
+        assert!(game.hit_moon());
         animation.tick(&game, 0.1);
         assert!(animation.active());
         assert_eq!(animation.frame(), 0);

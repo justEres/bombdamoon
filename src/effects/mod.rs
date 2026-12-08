@@ -7,7 +7,11 @@ mod rocket;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use rocket::RocketSprite;
 use rocket::animate_rocket;
-pub(crate) use rocket::{flight_position, flight_rotation, spawn_rocket};
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) use rocket::{flight_position, flight_rotation};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use rocket::{rocket_scale, segment_hits_circle, segment_hits_rect, steer_rocket};
+pub(crate) use rocket::{rocket_window_size, spawn_rocket};
 #[cfg(test)]
 mod tests;
 

@@ -193,12 +193,26 @@ pub(super) fn recipe(parent: &mut ChildSpawnerCommands, b: Building, images: &Ga
     let level = u64::from(b.level);
     parent.spawn(row()).with_children(|r| match b.kind {
         BuildingKind::Solar => {
-            amount(
-                r,
-                format!("+{}", SOLAR_ENERGY_PER_SECOND * level),
-                &images.energy,
-            );
+            // Das Rezept bleibt bestehen; nur der Betrag folgt Tag/Nacht/Wolke.
+            r.spawn((
+                label("", 12., TEXT),
+                super::text::LiveText::SolarOutput(b.level),
+            ));
+            r.spawn((
+                ImageNode::new(images.energy.clone()),
+                Node {
+                    width: px(16),
+                    height: px(16),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
             r.spawn(label("/s", 12., TEXT));
+            r.spawn((
+                label("", 11., super::MUTED),
+                super::text::LiveText::SolarEfficiency,
+            ));
         }
         BuildingKind::Mine => {
             amount(r, b.mine_energy_per_second().to_string(), &images.energy);
@@ -309,6 +323,15 @@ mod integration_tests {
             let mut game = app.world_mut().resource_mut::<Game>();
             for b in game.slots.iter_mut().take(3).flatten() {
                 b.enabled = false;
+            }
+        }
+        // Automatik AUS stoppt nur den nächsten Start. Die bereits bezahlte
+        // Zentrifugen-/Reaktorcharge bleibt sichtbar aktiv; die Mine stoppt sofort.
+        app.world_mut().run_system_once(animate).unwrap();
+        assert_eq!(frames(&mut app), vec![0, 256, 256, 256]);
+        {
+            let mut game = app.world_mut().resource_mut::<Game>();
+            for b in game.slots.iter_mut().take(3).flatten() {
                 b.batch_active = false;
             }
         }

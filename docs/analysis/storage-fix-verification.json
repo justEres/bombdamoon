@@ -1,0 +1,7 @@
+[
+  "Originalfehler mit root-eigenem Bind-Mount reproduziert",
+  "Neuer Server schreibt als UID 10001 in eigenes Unterverzeichnis",
+  "Einträge nach Neustart erhalten",
+  "Root-eigene alte Datenbank übernommen; Original unangetastet",
+  "Einträge nach Neustart erhalten"
+]

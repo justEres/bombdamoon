@@ -18,8 +18,14 @@ pub(super) struct VictoryButton;
 #[derive(Component)]
 pub(super) struct ActionButton(pub GameAction);
 
+#[derive(Component)]
+pub(super) struct ActionCaption(GameAction);
+
 pub(super) fn button(title: impl Into<String>, action: GameAction) -> impl Bundle {
-    (surface(action), children![label(title, 13.0, super::TEXT)])
+    (
+        surface(action),
+        children![(label(title, 13.0, super::TEXT), ActionCaption(action))],
+    )
 }
 
 /// Icon-Karten bekommen ihren eigenen Inhalt, ohne einen leeren Textknoten.
@@ -81,7 +87,7 @@ pub(super) fn handle_action(
         }
         GameAction::ChooseDifficulty(_) if *state.get() == AppState::MainMenu => game.act(button.0),
         GameAction::ChooseDifficulty(_) => {}
-        GameAction::Select(_) => game.act(button.0),
+        GameAction::Select(_) | GameAction::OpenLeaderboard => game.act(button.0),
         _ if *state.get() != AppState::Won => game.act(button.0),
         _ => {}
     }
@@ -108,7 +114,33 @@ pub(super) fn update_appearance(
     state: Res<State<AppState>>,
     mut buttons: ButtonAppearance,
     mut victory: Query<&mut Node, With<VictoryButton>>,
+    mut captions: Query<(&ActionCaption, &mut Text)>,
 ) {
+    for (caption, mut text) in &mut captions {
+        let title = match caption.0 {
+            GameAction::Launch => Some(
+                if game.mission.flight_remaining > 0.0 {
+                    "Im Flug"
+                } else if game.weather.is_night() {
+                    "Mond!"
+                } else if game.weather.cloud_present {
+                    "Wolke!"
+                } else {
+                    "Kein Ziel"
+                }
+                .to_string(),
+            ),
+            GameAction::ToggleBuilding => game
+                .selected_building()
+                .map(|b| super::text::operation_caption(&b)),
+            _ => None,
+        };
+        if let Some(title) = title
+            && text.0 != title
+        {
+            text.0 = title;
+        }
+    }
     for mut node in &mut victory {
         let display = if *state.get() == AppState::Won {
             Display::Flex
@@ -122,7 +154,10 @@ pub(super) fn update_appearance(
     for (entity, button, hovered, pressed, disabled, mut background, mut border) in &mut buttons {
         let allowed_after_win = matches!(
             button.0,
-            GameAction::Select(_) | GameAction::Restart | GameAction::ConfigureRun
+            GameAction::Select(_)
+                | GameAction::Restart
+                | GameAction::ConfigureRun
+                | GameAction::OpenLeaderboard
         );
         let enabled = game.can_afford_action(button.0)
             && (!matches!(button.0, GameAction::ChooseDifficulty(_))
@@ -145,15 +180,29 @@ pub(super) fn update_appearance(
                 },
                 game.market.trade_mode == mode,
             ),
+            GameAction::LoadOne => (LOAD_ONE, false),
+            GameAction::LoadAll => (LOAD_ALL, false),
+            GameAction::Unload => (UNLOAD, false),
+            GameAction::Launch => (LAUNCH, false),
             GameAction::Upgrade { .. } => (super::BUY_BUTTON, false),
+            GameAction::ToggleBuilding => operation_style(game.selected_building()),
+            GameAction::Operate(index) => operation_style(game.slots[index]),
             _ => (TILE, false),
         };
         let color = if matches!(button.0, GameAction::Select(_)) {
             Color::NONE
         } else if !enabled {
-            super::DISABLED
+            if is_rocket_action(button.0) {
+                base.darker(0.13)
+            } else {
+                super::DISABLED
+            }
         } else if pressed {
-            super::PRESSED
+            if is_rocket_action(button.0) {
+                base.darker(0.06)
+            } else {
+                super::PRESSED
+            }
         } else if hovered.get() {
             base.lighter(0.07)
         } else {
@@ -164,7 +213,7 @@ pub(super) fn update_appearance(
         }
         let target_border = if matches!(button.0, GameAction::Select(_)) {
             BorderColor::all(Color::NONE)
-        } else if selected {
+        } else if selected || (enabled && matches!(button.0, GameAction::Launch)) {
             BorderColor::all(ACCENT)
         } else {
             super::wood_border()
@@ -173,4 +222,30 @@ pub(super) fn update_appearance(
             *border = target_border;
         }
     }
+}
+
+fn operation_style(building: Option<crate::game::Building>) -> (Color, bool) {
+    let enabled = building.is_some_and(|b| b.enabled);
+    let automation = building.is_some_and(|b| b.has_secondary_upgrade());
+    (
+        if automation && enabled {
+            super::BUY_BUTTON
+        } else {
+            TILE
+        },
+        enabled,
+    )
+}
+
+// Eigene Farbfamilien machen Laden, Rückgabe und Abschuss schon beim Blick
+// auf den Footer unterscheidbar. Deaktivierte Aktionen behalten gedämpft ihre Farbe.
+const LOAD_ONE: Color = Color::srgb(0.46, 0.32, 0.12);
+const LOAD_ALL: Color = Color::srgb(0.56, 0.36, 0.10);
+const UNLOAD: Color = Color::srgb(0.22, 0.34, 0.43);
+const LAUNCH: Color = Color::srgb(0.65, 0.23, 0.10);
+fn is_rocket_action(action: GameAction) -> bool {
+    matches!(
+        action,
+        GameAction::LoadOne | GameAction::LoadAll | GameAction::Unload | GameAction::Launch
+    )
 }

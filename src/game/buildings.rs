@@ -43,10 +43,14 @@ pub struct Building {
     pub level: u32,
     /// Zweite Achse: kürzere Zentrifugenzeit / längere Reaktorlaufzeit.
     pub secondary_level: u32,
-    /// Solar läuft immer; Mine läuft nach Start; Chargengebäude nur während einer gestarteten Charge.
+    /// Solar immer an, Mine ein/aus, Chargengebäude automatisch neu starten.
     pub enabled: bool,
-    /// Bereits beim manuellen Start bezahlte Charge.
+    /// Bereits bezahlte Charge: läuft beim Ausschalten noch vollständig zu Ende.
     pub batch_active: bool,
+    /// Laufende Chargen behalten ihre beim Start bezahlten Werte, auch wenn
+    /// inzwischen Produktion/Tempo/Laufzeit verbessert werden.
+    pub batch_level: u32,
+    pub batch_duration: f64,
     pub progress: f64,
     /// Nur interner Fortschritt, kein Kontostand: angefangene Energieeinheiten
     /// bleiben erhalten und werden erst als ganze Einheit gutgeschrieben.
@@ -70,6 +74,8 @@ impl Building {
             secondary_level: 1,
             enabled: kind == BuildingKind::Solar,
             batch_active: false,
+            batch_level: 1,
+            batch_duration: 0.0,
             progress: 0.0,
             production_credit: 0.0,
             work_elapsed: 0.0,
@@ -83,7 +89,7 @@ impl Building {
         } else {
             self.level
         };
-        if self.batch_active || level >= MAX_LEVEL || (secondary && !self.has_secondary_upgrade()) {
+        if level >= MAX_LEVEL || (secondary && !self.has_secondary_upgrade()) {
             return None;
         }
         let axis_percent = if secondary {

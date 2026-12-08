@@ -1,0 +1,19 @@
+{
+  "candle_direction_changes_per_minute": 6.978515625,
+  "candle_seconds": 3.0,
+  "candles": 153600,
+  "day_abs_move_per_second": 0.008397233686953422,
+  "day_rising_fraction": 0.4976520711192774,
+  "label": "after",
+  "longest_same_direction_candles": 23,
+  "mean_price": 1.0015729825263637,
+  "median_above_below_one_phase_seconds": 70.0,
+  "near_bounds_percent": 0.3731553819444444,
+  "night_abs_move_per_second": 0.013699372704956985,
+  "night_day_movement_ratio": 1.631414965411927,
+  "night_rising_fraction": 0.497277005119361,
+  "price_p05": 0.6770580152777882,
+  "price_p95": 1.3259971301726186,
+  "seconds_per_seed": 7200,
+  "seeds": 64
+}

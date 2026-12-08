@@ -1,207 +1,173 @@
 # Balancing: Bomb da moon
 
-## Ziel und Vorgehen
+## Ziel und Messmethode
 
-Normal soll den Prototyp in etwa **12–15 Minuten aktiver Spielzeit** zeigen:
-Solarwirtschaft → Uranabbau → Chargen veredeln → Atomstrom als Investition →
-mehrere Raketen und alle Mondstufen. Pausen zählen nicht dazu. Das ist ein
-Ziel für einen nachvollziehbaren Referenz-Spielweg, keine erzwungene Mindestzeit.
-Bessere Entscheidungen dürfen schneller sein; reines Warten darf kein Pflichtteil sein.
+Normal soll einen nachvollziehbaren Fabrikaufbau in etwa **12–15 Minuten aktiver
+Spielzeit** ermöglichen; Leicht etwa 9–12, Schwer etwa 18–22 Minuten. Das sind
+Orientierungen für Spielwege, keine erzwungenen Mindestzeiten oder Garantien für
+jeden Seed. Solarwirtschaft, Uranabbau, Veredelung, optionale Kernkraft und mehrere
+Mondtreffer sollen zusammen einen verständlichen Ablauf bilden.
 
-Das Konzept wurde **vor der Umsetzung** festgehalten und anschließend anhand
-der tatsächlichen Rust-Spielregeln kalibriert. Die Tabellen zeigen die Endfassung;
-der Messabschnitt dokumentiert die überprüften Spielwege. Zufall, Bedienpausen
-und andere Strategien bleiben Unterschiede, die weitere Spieltests brauchen.
+Die aktuelle Messung benutzt `Game::step` mit echten 0,1-s-Schritten und
+`GameAction` für alle Käufe, Upgrades, Brennstoffe, Verkäufe und Raketen. Es gibt
+keine geschenkten Ressourcen und keine direkten Test-Treffer. Der tatsächliche
+Browser-Autopilot benötigt bis zu fünf Sekunden bis zum Ziel. Ein Desktop-Spieler
+muss zusätzlich selbst treffen; dessen Trefferrate wird hier nicht behauptet.
 
-## Was bisher schief lief
+Je 32 Seeds werden für 3 Schwierigkeiten × 2 Wirtschaftsrouten × 2
+Wolkenentscheidungen gemessen: **384 Partien**. Weitere 384 Partien vergleichen
+Normal mit 30, 45 und 60 Sekunden je Phase. Die 45-s-Referenz ist dabei bewusst
+noch einmal enthalten. Der vollständige Bericht mit Minima, Medianen, Maxima,
+bezahlten Wolkenschüssen und tatsächlichen Schattenzeiten steht in
+[BALANCING_RESULTS.md](BALANCING_RESULTS.md).
 
-- `Preis *= 1 + Zufall` hat keinen Bezugspunkt. Selbst symmetrischer Zufall
-  hat eine negative mittlere logarithmische Rendite (`log(1+x) < x`), kann also
-  lange abwärts laufen. Eine Untergrenze repariert keinen ausgewogenen Markt.
-- Vier neue Solarpanels kosteten so viel wie ein Upgrade von Stufe 1 auf 2,
-  lieferten aber vier statt einer zusätzlichen Produktionseinheit. Das machte
-  frühe Upgrades wirtschaftlich unattraktiv.
-- Minen-Upgrades erhöhten den Energiebedarf von 1 auf 4, 8, 12, 16/s, aber
-  die Förderung nur auf 2, 3, 4, 5/s. Das bestrafte die Investition.
-- Ohne durchgerechneten U235-Bedarf konnte der Reaktor Siegmaterial verbrennen,
-  ohne dass klar war, wann sich der Umweg lohnt.
+## Was geändert wurde und weshalb
 
-## Markt: längere Trends mit zufälligen Gegenbewegungen und Sprüngen
+Der alte Referenzspieler ließ die Mine endlos laufen, schaltete Chargen manuell
+und meldete nie eine tatsächlich bedeckte Sonne. Seine Wetter-Messung war deshalb
+zu optimistisch; selbst dieser Stand benötigte auf Normal ungefähr 19,85 Minuten
+mit Reaktor und 27,50 Minuten ohne Reaktor. Die historischen sonnigen Werte von
+14,30/12,63 Minuten gelten nicht für das neue Wetter.
 
-Der langfristige Bezugspunkt bleibt 1. Zusätzlich zum langsamen, gedämpften
-Trend gibt es jetzt einen kurzlebigen Zufallstrend und unregelmäßige Nachrichtenstöße.
-Dadurch steigt/fällt der Kurs innerhalb einer Marktphase häufig in Gegenrichtung,
-anstatt nahezu eine Sinuswelle abzulaufen. Pro Sekunde:
+Ein Panel produziert jetzt **2 Energie/s je Stufe bei freier Sonne** statt 1.
+Mit gleich langen Tagen und Nächten und 10 % Nachtproduktion ergibt das ohne
+Wolken im Mittel `2 × (1 + 0,1) / 2 = 1,1 Energie/s`, zuvor nur 0,55.
+Der Start kostet unverändert `3 × 80 + 100 = 340`: Mit 360 Startgeld bleiben nach
+drei Panels und einer Mine 20 Geld. Am Tag liefern die Panels 6 Energie/s, die
+Mine verbraucht 1; nachts liefern sie zusammen 0,6. Ein Vorrat und gelegentliches
+Abschalten der Mine sind deshalb wirtschaftliche Entscheidungen.
 
-```text
-omega = pi / 180
-v += -omega² * x - 2 * 0.004 * v + uniform(-0.00065, +0.00065)
-x += v
-short_v = 0.65 * short_v + uniform(-0.009, +0.009)
-short_x += short_v - 0.035 * short_x
-mit 4 % Wahrscheinlichkeit: short_x += uniform(-0.065, +0.065)
-Spotpreis = clamp(1 + Amplitude * (x + short_x + uniform(-0.001, +0.001)), 0.45, 1.65)
-```
+Die Referenz hält einen Uranvorrat für zwei Veredelungen und die noch geplanten
+Reaktorladungen. Ist bereits genug Uran für eine Veredelung da und weniger als
+120 Energie vorhanden, pausiert sie die Mine. Ohne dieses Verhalten verbrennt
+eine dauernd laufende Mine bei anhaltender Bewölkung den knappen Strom, obwohl
+bereits reichlich ungenutztes Uran im Lager liegt. Im ersten Messlauf scheiterten
+deshalb auf Schwer 4/32 Reaktor- und 9/32 Solarwege mit ignorierter Wolke an der
+60-Minuten-Messgrenze. Mit dem Vorratsverhalten gewinnen alle Fälle. Dieses
+Verhalten ist ein Beispiel für nachvollziehbare Bedienung, kein versteckter Bonus.
 
-Alle Parameter stehen in `src/balance.rs`. Nachrichten haben beide Vorzeichen,
-keinen Zeitplan und erlauben auch längere ruhige Strecken. Der Starttrend erhält
-zufällige Richtung und Betrag `omega * 0.20`. Die charakteristische langsame
-Halbwelle bleibt 180 Sekunden; kurzfristige Gegenbewegungen können den Kurs
-schon früher wieder über/unter 1 bringen.
+## Stückkosten und Erträge auf Normal
 
-Aktuelle Messung: 128 Seeds × 2 Stunden, Normal, 921.600 Kursticks.
-Durchschnittspreis **0,9986**, 5.–95. Preisperzentil **0,704–1,299**.
-Mit ±0,025 Hysterese: Phasenmedian **125 s**, Mittel **129,1 s**,
-10.–90. Perzentil **14–249 s**. Die kürzeren Phasen sind jetzt ausdrücklich
-gewünschte Gegenbewegungen; die Messzone steuert den Kurs nicht.
-Ein Seed macht einen Lauf reproduzierbar; neue Partien erhalten neue Seeds.
+Start: **360 Geld**, keine Energie oder Isotope. 12 Bauplätze, maximal 5 Stufen.
+Der Mond hat 200 HP; 1 U235 verursacht 10 Schaden: **20 U235** müssen den Mond
+erreichen. Wolkenschüsse und Reaktorbrennstoff kommen zusätzlich dazu.
 
-Der Kaufkurs ist `Spot * (1 + Gebühr)`, der Verkaufskurs
-`Spot * (1 - Gebühr)`. Beide werden in der Handelsvorschau ausgewiesen. Dadurch
-ist ein niedriger Kurs gut zum Kaufen, ein hoher gut zum Verkaufen; sofortiges
-Hin-und-her-Tauschen druckt kein Geld. Nur die erhaltene Währung wird abgerundet.
-
-## Normal: Stückkosten der Endfassung
-
-Start: **360 Geld**, keine anderen Ressourcen. 12 Slots, 5 Stufen.
-Mond: **200 HP**, 10 Schaden je U235 → **20 U235** für den Sieg.
-Fünf Raketen zu je 4 U235 zeigen die fünf HP-Stufen besonders gut; andere
-Ladungen bleiben erlaubt.
-
-| Gebäude | Baupreis | Grundproduktion / Charge | Ressourceneinsatz |
+| Gebäude | Baupreis | Leistung auf Stufe 1 | Kosten je Betrieb/Charge |
 |---|---:|---|---|
-| Solar | 80 | 1 Energie/s × Stufe, immer aktiv | keiner |
-| Uranmine | 100 | 1 U238/s × Stufe, Start/Stop | 1 Energie/s × Stufe |
-| Zentrifuge | 260 | 1 U235 × Effizienzstufe pro 45 s | 100 Energie + 120 U238 einmalig |
-| Atomkraftwerk | 360 | 12 Energie/s × Stufe für 60 s | 40 U238 + 1 U235 einmalig |
+| Solar | 80 | 2 Energie/s Tag, 0,2 nachts, 0,6 unter Wolke | keine |
+| Mine | 100 | 1 U238/s | 1 Energie/s |
+| Zentrifuge | 260 | 1 U235 pro 45 s | 100 Energie + 120 U238 |
+| Reaktor | 360 | 12 Energie/s für 60 s = 720 Energie | 40 U238 + 1 U235 |
 
-Seltenes U235 aus der Mine bleibt ein Bonus (0,01 % je Betriebssekunde),
-niemals Voraussetzung für einen funktionierenden Spielweg.
+Solar und Mine skalieren ihre Produktion linear mit der Primärstufe; die Mine
+auch ihren Energiebedarf. Die Zentrifuge liefert ihre Primärstufe an U235 je
+Charge, der Reaktor skaliert seine Energieproduktion entsprechend. Seltenes
+Minen-U235 (0,01 % je Betriebssekunde) bleibt ein Bonus, keine Voraussetzung.
 
-### Upgrades und Slots
+Primär-Upgrades kosten den Grundbaupreis × 1,00 / 1,50 / 2,25 / 3,25, jeweils
+zusätzlich. Sekundär-Upgrades kosten davon 65 %. Zentrifugentempo wird je Stufe
+mit 0,8 multipliziert; Reaktorlaufzeit mit 1,2. Eine bereits bezahlte Charge
+behält beim Upgrade ihre ursprünglichen Werte; die nächste nutzt das Upgrade.
+Ausschalten beendet keine bezahlte Charge, verhindert aber die nächste Zahlung.
+Abriss erstattet 50 % des tatsächlich investierten Geldes, keine Brennstoffe.
 
-Zusätzliche Primär-Upgrades von 1→2, 2→3, 3→4, 4→5 kosten den jeweiligen
-Baupreis mal **1,00 / 1,50 / 2,25 / 3,25**, auf ganze Geldbeträge aufgerundet.
-Bei Solar: 80 / 120 / 180 / 260. Gesamtkosten Stufe 5: 720 für 5 Energie/s.
-Ein neues Panel ist anfangs günstiger als hohe Stufen, Upgrades sparen Slots.
+| Investition | Wirtschaftliche Rechnung ohne Wartezeit und Kursrisiko |
+|---|---|
+| Solar Stufe 1 | `80 / (1,1 × 0,98) = 74,21 s` Amortisation bei Spot 1, gleich langen klaren Phasen |
+| Mine 1→2 | doppeltes Uran und doppelter Strombedarf; weiter 1 Energie je U238 |
+| Veredelung | einschließlich Förderung 220 Energie je Charge; 220 / 110 / 73,33 je U235 auf Stufe 1 / 2 / 3 |
+| Reaktor Stufe 1 | 720 Ertrag minus 260 Brennstoffäquivalent bei Veredelung 1 = 460 Energie vor Baukosten |
+| Reaktor bei Veredelung 3 | 720 minus `(40 + 220/3)` = 606,67 Energie vor Baukosten |
+| Reaktor Laufzeit 1→2 | 234 Geld für zusätzliche 144 Energie je Charge; bei Spot 1 ungefähr 1,66 Chargen bis zur Amortisation |
 
-Sekundär-Upgrades kosten 65 % dieser Beträge. Zentrifugenzeit jeweils ×0,8;
-Reaktorlaufzeit jeweils ×1,2. Die erste Tempo-Investition spart 9 Sekunden pro
-Charge, die erste Laufzeit-Investition bringt 144 zusätzliche Energie je Brennstoff.
-Primär-Upgrades bleiben während einer bezahlten Charge gesperrt: Eine bereits
-bezahlte Charge darf durch ein Last-Minute-Upgrade nicht nachträglich wachsen.
+Hohe Upgrades sparen Bauplätze; sie sind keine Siegpflicht. Sechs Panels, eine
+Mine, eine Zentrifuge und optional ein Reaktor belegen acht beziehungsweise neun
+der zwölf Plätze. Die Referenz baut zunächst Solar aus, bringt die Mine auf Stufe 2,
+baut Zentrifuge und gegebenenfalls Reaktor und erreicht Veredelung Stufe 3.
+Die Reaktorroute bezahlt tatsächlich zwei Brennstoffladungen und zeigt beide
+sekundären Upgrade-Achsen. Alle fünf Sekunden wird Energie oberhalb der Reserve
+verkauft. Der Controller kennt keine zukünftigen Kurse.
 
-Abriss erstattet 50 % des tatsächlich bezahlten Geldes, keine Brennstoffe.
+## Wolken: eine echte Kostenentscheidung
 
-### Wirtschaftliche Rechnung
+Nach drei vollständigen geschützten Tag-/Nachtzyklen können tagsüber Wolken
+entstehen (15 % Wahrscheinlichkeit pro ungeschütztem Tag). Eine Wolke erreicht
+nach ungefähr drei Sekunden die Sonne und bleibt bis zum Abschuss. Nachts ist
+sie verborgen; am nächsten Tag kehrt dieselbe Wolke zurück. Die Simulation bildet
+dies ausdrücklich ab. Ein Abschuss kostet **1 U235** und gewährt erneut drei
+vollständige geschützte Zyklen. Ein Abschuss erzeugt keinen Mondschaden.
 
-- Solar Stufe 1 amortisiert sich bei Spot 1 und 2 % Verkaufsgebühr in
-  `80 / 0,98 = 81,63 s` verkaufter Produktion.
-- Mine 1→2 verdoppelt Durchsatz und Strombedarf. Energie je U238 bleibt exakt 1;
-  das Upgrade ist eine Investition in Geschwindigkeit und Platz, keine Effizienzstrafe.
-- Eine Zentrifugencharge kostet wirtschaftlich 220 Energieeinheiten:
-  100 direkt und 120 zur Uranförderung. Je U235: Stufe 1 = 220, Stufe 2 = 110,
-  Stufe 3 = 73,33. Die Mine ist oft der Engpass, nicht die 45 Sekunden Chargenzeit.
-- Ein Reaktor verbraucht auf Zentrifugenstufe 1 wirtschaftlich 260 Energie
-  (220 für U235 + 40 für U238) und erzeugt 720. Überschuss: **460 Energie**
-  pro Charge vor Baukosten. Bei Zentrifugenstufe 3: nur 113,33 Einsatz, also 606,67
-  Überschuss. Das macht frühe Veredelung sinnvoll und Kernkraft später attraktiv.
-- Reaktor Stufe 1 + Laufzeit 2: 864 Energie/Charge. Das 234-Geld-Upgrade
-  (360 × 0,65) amortisiert sich bei Spot 1 nach etwa 1,66 zusätzlichen Chargen.
-- Sieg ohne Reaktor: bei Veredelung Stufe 3 mindestens 7 Chargen = 840 U238
-  und 700 direkte Energie, mit 21 erzeugtem U235. Zwei Reaktorladungen brauchen
-  insgesamt mindestens 22 U235; acht Chargen liefern 24 und erlauben den Umweg.
-- 1.040 U238 für acht Chargen plus zwei Reaktorladungen bedeuten mit einer
-  Mine Stufe 2 mindestens 520 aktive Fördersekunden. Bootstrap, anfängliche
-  Stufe 1, Chargenende und Flug verlängern diesen theoretischen Mindestbedarf. Der tatsächliche Spielweg mit
-  anfänglich kleinen Veredelungsstufen wird deshalb separat gemessen.
+Bei sechs Panels Stufe 1 kostet der Schatten tagsüber `6 × 2 × 0,7 = 8,4`
+Energie/s. Auf Veredelungsstufe 3 kostet ein Ersatz-U235 rechnerisch 73,33 Energie,
+also etwa **8,73 s tatsächlich vermiedenen Tagesschatten**, zusätzlich zur
+Chargenwartezeit und zum Raketenflug. Auf Stufe 1 sind es 26,19 s. Das ist eine
+Opportunitätsrechnung, kein sofortiger Geldgewinn: Die Fabrik braucht zuerst die
+Ressourcen für die Ersatzcharge. Drei geschützte Normalzyklen dauern 270 s und
+enthalten insgesamt 135 s Tageszeit. Selbst nur 90 s vermiedener Tagesschatten
+entsprechen bei sechs Panels 756 Energie. Nachts spart ein Wolkenschuss keine
+Solarenergie; kurz vor dem Sieg kann das U235 im Mond sinnvoller sein.
 
-### Referenz-Spielweg für die Messung
+Gemessen werden deshalb zwei klare Randentscheidungen: jede mögliche Wolke
+mit einer bezahlten Einzelladung abschießen oder konsequent ignorieren. Eine
+situativ kluge Entscheidung kann besser sein. Insbesondere macht ein Schuss
+kurz vor dem Sieg den Lauf gelegentlich langsamer. Auf Normal wächst beim
+Solarweg das Maximum mit ignorierter Wolke von 13,50 auf 18,83 Minuten, auf
+Schwer von 22,08 auf 39,83. Diese langen Läufe sind sichtbar dokumentierte Folgen
+der gewählten Strategie; sie gehören nicht zu einer garantierten 15-Minuten-Zusage.
 
-Mit drei Solarpanels + einer Mine bleiben 20 Geld und netto 2 Energie/s.
-Zuerst zwei weitere Solarpanels finanzieren, die Mine auf Stufe 2 bringen und
-ein sechstes Panel bauen. Dann die Zentrifuge und den Reaktor finanzieren und nutzen.
-Anschließend Veredelung Stufe 2 kaufen.
-Danach Veredelung Stufe 3 und zweite Upgrade-Achsen zeigen. Energieüberschüsse
-verkaufen, aber einen Vorrat für die nächste Charge behalten. Keine Kurs-Voraussicht,
-keine Rare-Drops voraussetzen, keine geschenkten Ressourcen im Messlauf.
+## Schwierigkeiten und Phasenlänge
 
-## Schwierigkeitsgrade: Parameter der Endfassung
+| Modus | Startgeld | Baupreise | Upgradepreise | Veredelungszeit | Marktamplitude | Gebühr je Richtung | Tag / Nacht |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Leicht | 420 | ×0,65 | ×0,65 | ×0,80 | ×1,20 | 0 % | 50 / 50 s |
+| Normal | 360 | ×1,00 | ×1,00 | ×1,00 | ×1,00 | 2 % | 45 / 45 s |
+| Schwer | 300 | ×1,45 | ×1,65 | ×1,55 | ×0,80 | 8 % | 40 / 40 s |
 
-| Modus | Startgeld | Baupreise | Upgradepreise | Veredelungszeit | Marktamplitude | Gebühr je Richtung |
-|---|---:|---:|---:|---:|---:|---:|
-| Leicht | 420 | ×0,65 | ×0,65 | ×0,80 | ×1,20 | 0 % |
-| Normal | 360 | ×1,00 | ×1,00 | ×1,00 | ×1,00 | 2 % |
-| Schwer | 300 | ×1,45 | ×1,65 | ×1,25 | ×0,80 | 8 % |
+Schwer bekommt bewusst längere Veredelung (69,75 s auf Grundstufe statt 56,25 s
+beim früheren Faktor 1,25). Das verschiebt den Reaktor-Median mit Wolkenschüssen
+von 16,75 auf 18,08 Minuten. Schneller fokussierte Solarwege bleiben möglich.
 
-Alle Modi pendeln um denselben Referenzpreis 1. „Schlechterer Markt“ heißt
-weniger günstige Extremkurse **und** schlechtere An-/Verkaufskonditionen,
-nicht nur ein niedrigerer Preis, der den Energieeinkauf sogar erleichtern würde.
-Gebäudefunktion, 20-U235-Siegziel und manuelle Chargen bleiben gleich.
-Schwierigkeit wird vor einer neuen Fabrik gewählt und während einer laufenden
-Partie gesperrt; eine neue Partie behält die gewählte Schwierigkeit und Lautstärke.
+Auf Normal erreicht die Reaktorroute mit Wolkenschüssen bei 30 / 45 / 60 s je
+Phase die Mediane **12,83 / 12,83 / 13,08 Minuten**, mit Maxima
+**15,92 / 14,42 / 14,00 Minuten**. 45 s vermeiden die längeren Wartefenster von
+60 s und reduzieren gegenüber 30 s die Häufigkeit geschützter/früher
+Wolkengelegenheiten. Außerdem ist die Zielbewegung auf großen Desktopfenstern
+fairer: bei ungefähr 4.200 Pixeln Weg braucht der Mond in 30 s etwa 140 px/s,
+so schnell wie die Rakete; bei 45 s sind es etwa 93 px/s. Die Browser-Zeiten
+belegen keine manuelle Desktop-Trefferrate. Leicht gibt mit 50 s mehr Zeit zum
+Zielen, Schwer mit 40 s weniger. Alle drei behalten das gleiche Tag-/Nachtverhältnis.
 
+## Aktuelle Ergebnisse
 
-## Ergebnis der Kalibrierung
+| Modus | Reaktor, Wolken abschießen | Solar, Wolken abschießen | Reaktor, ignorieren | Solar, ignorieren |
+|---|---:|---:|---:|---:|
+| Leicht | 10,92 min | 9,25 min | 10,92 min | 9,25 min |
+| Normal | 12,83 min | 11,50 min | 12,83 min | 11,50 min |
+| Schwer | 18,08 min | 16,75 min | 17,62 min | 18,25 min |
 
-Der erste Entwurf mit 160 U238 und 140 Energie je Charge erreichte mit einem
-funktionsfähigen Solarstart einen Normal-Median von 16,97 Minuten. Eine bloße
-Senkung des Uranbedarfs auf 120 half kaum: Häufigere Chargen banden den Strom,
-und Investitionen blieben liegen (16,30 Minuten). **120 U238 + 100 Energie**
-entspannen beide Engpässe. Der Reaktor wird vor der ersten Effizienz-Investition
-gebaut, damit seine erste Stromladung den anschließenden Ausbau finanzieren kann.
+**Alle 384 Partien gewinnen**, ebenso alle Phasenvergleichsfälle. Normal mit
+Reaktor und Wolkenabwehr liegt in dieser Stichprobe zwischen 12,83 und 14,42
+Minuten. Der Solarweg spart Brennstoff und Baukosten und ist teilweise schneller;
+Kernkraft liefert dafür wetterunabhängigen Strom und einen sichtbaren
+Investitionsschub. Beide Wege sind spielbar. Die feste Referenz ist kein Beweis
+für eine optimale Strategie oder eine genaue menschliche Spielzeit.
 
-Die Endfassung ist mit den wirklichen Rust-Regeln über **192 vollständige
-Partien** gemessen (3 Modi × 2 Spielwege × 32 Seeds), nicht mit einer getrennten
-Kopie der Wirtschaft. Den automatisch erzeugten Detailbericht einschließlich
-Seed-7919-Aktionsfolge enthält [BALANCING_RESULTS.md](BALANCING_RESULTS.md).
+## Markt und erneute Prüfung
 
-| Modus | Median mit Reaktor und beiden Upgrade-Achsen | Median direkter Solarweg |
-|---|---:|---:|
-| Leicht | 11,22 Minuten | 9,55 Minuten |
-| Normal | 14,30 Minuten | 12,63 Minuten |
-| Schwer | 17,84 Minuten | 18,05 Minuten |
-
-Alle 192 Partien erreichen den Sieg. Normal mit Reaktor reicht in dieser
-Stichprobe von **14,13 bis 15,30 Minuten**. 12–15 Minuten ist damit ein
-plausibler Präsentationsrahmen, keine garantierte Zeit jedes Menschen oder Seeds.
-Kein Weg nutzt zukünftige Kurse; überschüssiger Strom wird alle fünf Sekunden
-verkauft. Geübtes Timing, andere Ausbaupläne und seltene Funde dürfen schneller sein.
-
-Der Reaktor ist eine **Entscheidung**, kein Pflichtkauf: Auf Normal kann ein
-konzentrierter Raketenweg etwas schneller sein. Kernkraft zeigt dafür den großen
-Strom-/Geldschub und beide zusätzlichen Upgrade-Achsen. Unter den teureren
-Schwer-Konditionen lohnt der Ausbauumweg in dieser Referenz bereits zeitlich.
-Eine Aussage „alle Strategien sind optimal ausbalanciert“ wäre ohne menschliche
-Spieltests nicht belastbar. Die Messung schafft eine nachvollziehbare Ausgangsbasis.
-
-### Alle normalen Upgrade-Kosten
-
-| Gebäude | 1→2 | 2→3 | 3→4 | 4→5 | Gesamtausgabe bis Stufe 5 inklusive Bau |
-|---|---:|---:|---:|---:|---:|
-| Solar | 80 | 120 | 180 | 260 | 720 |
-| Mine | 100 | 150 | 225 | 325 | 900 |
-| Zentrifuge, Effizienz | 260 | 390 | 585 | 845 | 2.340 |
-| Reaktor, Produktion | 360 | 540 | 810 | 1.170 | 3.240 |
-| Zentrifuge, Tempo | 169 | 254 | 381 | 550 | separate Upgrade-Achse |
-| Reaktor, Laufzeit | 234 | 351 | 527 | 761 | separate Upgrade-Achse |
-
-Hohe Stufen sind Alternativen bei Platzmangel, keine Pflicht zum Sieg.
-Die Kernroute belegt neun der zwölf Slots: sechs Solarpanels, eine Mine,
-eine Zentrifuge und einen Reaktor. Drei Slots bleiben für eigene Entscheidungen.
-Ein fehlgeplanter Start ohne Solar kann über den kostenlosen Abriss mit
-50 % Geldrückzahlung korrigiert werden; Brennstoff wird dabei nicht erstattet.
-
-## Erneut prüfen
+Der Markt hat Bezugspunkt 1, einen zufälligen geglätteten Trend ohne feste
+harmonische Periode und kurzfristige Gegenbewegungen. Wetter steuert die
+Schwankungsstärke, keine vorgeschriebene Kursrichtung. Kursticks kommen alle
+0,5 s, Kerzen alle 3 s, der Chart zeigt 40 Kerzen. Kauf kostet Spot × (1 + Gebühr),
+Verkauf liefert Spot × (1 − Gebühr); die empfangene Währung wird abgerundet.
+Die gemessenen Kursreihen und Grafiken liegen in [analysis](analysis/).
 
 ```sh
 cargo test
 cargo test balance_report -- --ignored --nocapture
 ```
 
-Der erste Befehl prüft unter anderem Gebühren/Rundung, Modus-Sperren,
-Chargen-Upgrades, Kurs-Reproduzierbarkeit und Rückkehr über/unter 1 sowie
-acht Normal-Referenzläufe mit schnellerem Leicht- und langsamerem Schwer-Lauf.
-Der zweite erzeugt den ausführlichen Bericht mit allen 192 Partien und einer
-zusätzlichen 128×2-Stunden-Marktauswertung neu.
-Alle Balancingwerte und Modusfaktoren stehen in `src/balance.rs`.
+Der reguläre Referenztest prüft je 32 Normal-Seeds mit beiden Wirtschaftsrouten
+und beiden Wolkenentscheidungen einschließlich tatsächlichem Schatten,
+bezahlten Abschüssen und Rückkehr persistenter Wolken. Der ignorierte Messlauf
+erzeugt den vollständigen Spielzeitenbericht neu. Alle Stellschrauben stehen in
+`src/balance.rs`; der reproduzierbare Bedienplan in `src/game/balance_report.rs`.

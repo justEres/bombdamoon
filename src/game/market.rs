@@ -49,6 +49,8 @@ pub struct Market {
     short_offset: f64,
     short_velocity: f64,
     difficulty: Difficulty,
+    target_volatility: f64,
+    volatility: f64,
 }
 
 impl Default for Market {
@@ -77,11 +79,12 @@ impl Market {
             candle_elapsed: 0.0,
             random,
             offset: 0.0,
-            velocity: direction * std::f64::consts::PI / MARKET_HALF_CYCLE_SECONDS
-                * MARKET_START_AMPLITUDE,
+            velocity: direction * MARKET_TREND_NOISE,
             short_offset: 0.0,
             short_velocity: 0.0,
             difficulty,
+            target_volatility: 1.,
+            volatility: 1.,
         }
     }
 }
@@ -109,31 +112,58 @@ impl Market {
         (amount as f64 * self.sell_price()).floor() as u64
     }
 
+    /// Solarzustand steuert nur die Zufallsstärke, nicht den Preis-Bezugspunkt.
+    /// Tag und Nacht können gleichermaßen steigen oder fallen. Der Übergang
+    /// wird geglättet, ohne beim Sonnenaufgang einen Verkaufstrend zu erzwingen.
+    pub fn set_supply(&mut self, solar_multiplier: f64) {
+        self.target_volatility = if solar_multiplier <= SOLAR_NIGHT_FACTOR + 1e-8 {
+            MARKET_NIGHT_VOLATILITY
+        } else if solar_multiplier <= SOLAR_CLOUD_FACTOR + 1e-8 {
+            MARKET_CLOUD_VOLATILITY
+        } else {
+            MARKET_DAY_VOLATILITY
+        };
+    }
+
     pub fn tick(&mut self, seconds: f64) {
         self.tick_elapsed += seconds;
         while self.tick_elapsed + 1e-9 >= MARKET_TICK_SECONDS {
             self.tick_elapsed -= MARKET_TICK_SECONDS;
             self.revision = self.revision.wrapping_add(1);
-            // Feder + Trägheit + zufällige Stöße. Kein periodischer Zwangswechsel
-            // und kein multiplikativer Abwärtsdrift (Herleitung im Balancing-Dokument).
-            let omega = std::f64::consts::PI / MARKET_HALF_CYCLE_SECONDS;
             let dt = MARKET_TICK_SECONDS;
-            self.velocity += (-omega * omega * self.offset - 2.0 * MARKET_DAMPING * self.velocity)
-                * dt
-                + (random_unit(&mut self.random) * 2.0 - 1.0)
-                    * MARKET_ACCELERATION_NOISE
-                    * dt.sqrt();
-            self.offset += self.velocity * dt;
+            let response = 1. - (1. - MARKET_VOLATILITY_RESPONSE).powf(dt);
+            self.volatility += (self.target_volatility - self.volatility) * response;
+            // Gefärbter Zufallstrend statt Feder-Oszillator: Richtung und Dauer
+            // entstehen zufällig; es gibt keine vorgegebene Sinus-Periode.
+            self.velocity = MARKET_TREND_MOMENTUM.powf(dt) * self.velocity
+                + (random_unit(&mut self.random) * 2. - 1.) * MARKET_TREND_NOISE * dt.sqrt();
+            self.offset += self.velocity * dt - MARKET_TREND_REVERSION * self.offset * dt;
             // Ein zweiter, kurzlebiger Zufallstrend erzeugt Gegenbewegungen
             // innerhalb einer langen Marktphase. Nachrichten können den Preis
             // sofort in beide Richtungen versetzen, ohne einen Termin zu erzwingen.
-            self.short_velocity = MARKET_SHORT_MOMENTUM * self.short_velocity
-                + (random_unit(&mut self.random) * 2.0 - 1.0) * MARKET_SHORT_NOISE;
-            self.short_offset += self.short_velocity - MARKET_SHORT_REVERSION * self.short_offset;
-            if random_unit(&mut self.random) < MARKET_JUMP_CHANCE {
-                self.short_offset += (random_unit(&mut self.random) * 2.0 - 1.0) * MARKET_JUMP_SIZE;
+            let unrest = ((self.volatility - MARKET_DAY_VOLATILITY)
+                / (MARKET_NIGHT_VOLATILITY - MARKET_DAY_VOLATILITY))
+                .clamp(0., 1.);
+            let momentum =
+                MARKET_DAY_MOMENTUM + (MARKET_NIGHT_MOMENTUM - MARKET_DAY_MOMENTUM) * unrest;
+            self.short_velocity = momentum.powf(dt) * self.short_velocity
+                + (random_unit(&mut self.random) * 2.0 - 1.0)
+                    * MARKET_SHORT_NOISE
+                    * self.volatility
+                    * dt.sqrt();
+            self.short_offset +=
+                (self.short_velocity - MARKET_SHORT_REVERSION * self.short_offset) * dt;
+            if random_unit(&mut self.random)
+                < 1. - (1. - (MARKET_JUMP_CHANCE * self.volatility).min(1.)).powf(dt)
+            {
+                self.short_offset += (random_unit(&mut self.random) * 2.0 - 1.0)
+                    * MARKET_JUMP_SIZE
+                    * self.volatility;
             }
-            let noise = (random_unit(&mut self.random) * 2.0 - 1.0) * MARKET_TICK_NOISE;
+            let noise = (random_unit(&mut self.random) * 2.0 - 1.0)
+                * MARKET_TICK_NOISE
+                * self.volatility
+                * dt.sqrt();
             self.price = (MARKET_START_PRICE
                 + self.difficulty.balance().market_amplitude
                     * (self.offset + self.short_offset + noise))

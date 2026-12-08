@@ -53,32 +53,32 @@ fn upgrade_costs_and_level_cap_are_enforced() {
 fn solar_and_mine_form_a_balanced_integer_production_chain() {
     let mut game = Game::default();
     game.slots[0] = Some(Building::new(BuildingKind::Solar));
-    game.slots[1] = Some(Building::new(BuildingKind::Mine));
+    let mut mine = Building::new(BuildingKind::Mine);
+    mine.level = SOLAR_ENERGY_PER_SECOND as u32;
+    game.slots[1] = Some(mine);
     game.act(GameAction::Operate(1));
     advance(&mut game, 10);
     assert_eq!(game.wallet.energy, 0);
-    assert_eq!(game.wallet.u238, 10);
+    assert_eq!(game.wallet.u238, 10 * SOLAR_ENERGY_PER_SECOND);
     game.slots[0] = None;
     advance(&mut game, 5);
-    assert_eq!(game.wallet.u238, 10);
+    assert_eq!(game.wallet.u238, 10 * SOLAR_ENERGY_PER_SECOND);
 }
 
 #[test]
 fn partial_production_is_preserved_until_a_whole_unit_is_ready() {
     let mut game = Game::default();
     game.slots[0] = Some(Building::new(BuildingKind::Solar));
-    for _ in 0..9 {
-        game.step(0.1);
-    }
+    game.step(0.4);
     assert_eq!(game.wallet.energy, 0);
     game.step(0.1);
-    assert_eq!(game.wallet.energy, SOLAR_ENERGY_PER_SECOND);
-    advance(&mut game, 9);
+    assert_eq!(game.wallet.energy, 1);
+    game.step(9.5);
     assert_eq!(game.wallet.energy, 10 * SOLAR_ENERGY_PER_SECOND);
 }
 
 #[test]
-fn centrifuge_pays_once_and_preserves_paused_batch() {
+fn centrifuge_pays_once_and_finishes_after_automation_is_disabled() {
     let mut game = Game::default();
     game.slots[0] = Some(Building::new(BuildingKind::Centrifuge));
     game.wallet.energy = CENTRIFUGE_ENERGY_COST;
@@ -90,9 +90,9 @@ fn centrifuge_pays_once_and_preserves_paused_batch() {
     assert_eq!(game.wallet.u235, 0);
     game.slots[0].as_mut().unwrap().enabled = false;
     advance(&mut game, 10);
-    close(game.slots[0].unwrap().progress, 5.0);
+    close(game.slots[0].unwrap().progress, 15.0);
     game.slots[0].as_mut().unwrap().enabled = true;
-    advance(&mut game, (CENTRIFUGE_CYCLE_SECONDS - 5.0).ceil() as u32);
+    advance(&mut game, (CENTRIFUGE_CYCLE_SECONDS - 15.0).ceil() as u32);
     assert_eq!(game.wallet.u235, CENTRIFUGE_U235_OUTPUT);
     advance(&mut game, 25);
     assert_eq!(game.wallet.u235, CENTRIFUGE_U235_OUTPUT);
@@ -217,18 +217,34 @@ fn difficulty_scales_actual_payments_and_cannot_change_a_running_factory() {
 }
 
 #[test]
-fn a_paid_batch_cannot_be_upgraded_mid_cycle() {
+fn mid_cycle_upgrades_apply_to_next_batch_without_changing_paid_output() {
     let mut game = Game::default();
     game.wallet.money = 100_000;
-    game.wallet.energy = CENTRIFUGE_ENERGY_COST;
-    game.wallet.u238 = CENTRIFUGE_U238_COST;
+    game.wallet.energy = CENTRIFUGE_ENERGY_COST * 2;
+    game.wallet.u238 = CENTRIFUGE_U238_COST * 2;
     game.selected = Some(0);
     game.slots[0] = Some(Building::new(BuildingKind::Centrifuge));
     game.act(GameAction::Operate(0));
-    assert!(!game.can_afford_action(GameAction::Upgrade { secondary: false }));
-    assert!(!game.can_afford_action(GameAction::Upgrade { secondary: true }));
-    advance(&mut game, CENTRIFUGE_CYCLE_SECONDS as u32);
+    game.step(5.);
     assert!(game.can_afford_action(GameAction::Upgrade { secondary: false }));
+    game.act(GameAction::Upgrade { secondary: false });
+    game.act(GameAction::Upgrade { secondary: true });
+    assert_eq!(game.slots[0].unwrap().batch_level, 1);
+    close(
+        game.slots[0].unwrap().batch_duration,
+        CENTRIFUGE_CYCLE_SECONDS,
+    );
+    game.step(CENTRIFUGE_CYCLE_SECONDS - 5.);
+    assert_eq!(game.wallet.u235, 1);
+    let next = game.slots[0].unwrap();
+    assert!(next.batch_active);
+    assert_eq!(next.batch_level, 2);
+    close(
+        next.batch_duration,
+        CENTRIFUGE_CYCLE_SECONDS * CENTRIFUGE_SPEED_FACTOR,
+    );
+    game.step(next.batch_duration);
+    assert_eq!(game.wallet.u235, 3);
 }
 
 #[test]
@@ -287,30 +303,35 @@ fn market_returns_to_both_sides_of_one_without_a_long_term_downward_drift() {
     assert!((0.97..1.03).contains(&mean), "Mittelwert {mean}");
     phases.sort_unstable();
     let median = phases[phases.len() / 2];
-    assert!((90..230).contains(&median), "Phasenmedian {median}s");
+    assert!((30..300).contains(&median), "Phasenmedian {median}s");
     assert!(phases.iter().any(|seconds| *seconds < 120));
     assert!(phases.iter().any(|seconds| *seconds > 300));
 }
 
 #[test]
-fn rocket_consumes_loaded_material_and_damages_only_on_impact() {
+fn rocket_consumes_loaded_material_only_hits_visible_moon_and_never_auto_hits() {
     let mut game = Game::default();
-    game.act(GameAction::Launch);
-    assert_eq!(game.mission.launches, 0);
     game.wallet.u235 = 2;
     game.act(GameAction::LoadAll);
-    assert_eq!(game.wallet.u235, 0);
-    assert_eq!(game.mission.cargo, 2);
     game.act(GameAction::Launch);
+    assert_eq!(game.mission.launches, 0); // Tag ohne Wolke: kein Ziel.
+    game.weather.elapsed = WEATHER_DAY_SECONDS;
+    game.act(GameAction::Launch);
+    assert_eq!(game.mission.flying_cargo, 2);
     assert_eq!(game.mission.cargo, 0);
-    close(game.mission.moon_health, MOON_MAX_HEALTH);
+    game.step(1.);
+    assert_eq!(game.mission.moon_health, MOON_MAX_HEALTH);
+    assert!(game.hit_moon());
+    assert!(!game.hit_moon()); // Kein doppelter Einschlag.
+    assert_eq!(game.mission.moon_health, MOON_MAX_HEALTH - 20.);
+    game.wallet.u235 = 1;
+    game.act(GameAction::LoadOne);
     game.act(GameAction::Launch);
-    assert_eq!(game.mission.launches, 1);
-    advance(&mut game, ROCKET_FLIGHT_SECONDS.ceil() as u32);
-    close(
-        game.mission.moon_health,
-        MOON_MAX_HEALTH - 2.0 * ROCKET_DAMAGE_PER_U235,
-    );
+    game.step(ROCKET_FLIGHT_SECONDS);
+    assert_eq!(game.mission.flight_remaining, 0.);
+    assert_eq!(game.wallet.u235, 0);
+    assert_eq!(game.mission.pending_damage, 0.);
+    assert_eq!(game.mission.moon_health, MOON_MAX_HEALTH - 20.);
 }
 
 #[test]
@@ -369,6 +390,8 @@ fn winning_stops_the_clock_before_the_next_state_transition() {
         let mut game = app.world_mut().resource_mut::<Game>();
         game.mission.flight_remaining = 0.1;
         game.mission.pending_damage = MOON_MAX_HEALTH;
+        game.weather.elapsed = WEATHER_DAY_SECONDS;
+        assert!(game.hit_moon());
     }
     app.world_mut()
         .resource_mut::<Time<Fixed>>()
@@ -412,7 +435,7 @@ fn mine_grid_control_starts_and_stops_without_consuming_while_stopped() {
 }
 
 #[test]
-fn reactor_charges_once_per_manual_start_and_does_not_auto_repeat() {
+fn switching_reactor_automation_off_finishes_paid_fuel_without_auto_repeat() {
     let mut game = Game::default();
     game.slots[0] = Some(Building::new(BuildingKind::Reactor));
     game.wallet.u238 = REACTOR_U238_COST * 2;
@@ -458,4 +481,135 @@ fn market_has_short_countertrends_and_visible_news_jumps() {
     // Eine Sinuskurve hätte nur ungefähr fünf Wendepunkte in 15 Minuten.
     assert!(reversals > 100, "Zu glatt: {reversals} Wendepunkte");
     assert!(jumps >= 5, "Zu wenige sichtbare Kurssprünge: {jumps}");
+}
+
+#[test]
+fn weather_cycles_solar_output_and_cloud_interaction_are_shared_rules() {
+    let mut game = Game::default();
+    game.slots[0] = Some(Building::new(BuildingKind::Solar));
+    assert!(!game.weather.is_night());
+    game.step(WEATHER_DAY_SECONDS);
+    let day_output = WEATHER_DAY_SECONDS as u64 * SOLAR_ENERGY_PER_SECOND;
+    assert_eq!(game.wallet.energy, day_output);
+    assert!(game.weather.is_night());
+    close(game.weather.solar_multiplier(), 0.1);
+    game.step(WEATHER_NIGHT_SECONDS);
+    let cycle_output = day_output
+        + (WEATHER_NIGHT_SECONDS * SOLAR_NIGHT_FACTOR * SOLAR_ENERGY_PER_SECOND as f64) as u64;
+    assert_eq!(game.wallet.energy, cycle_output);
+    assert!(!game.weather.is_night());
+    game.weather.cloud_present = true;
+    game.weather.cloud_cover = true;
+    game.step(10.);
+    assert_eq!(game.wallet.energy, cycle_output + 6);
+    game.weather.cloud_cover = false; // Wolke weggeschoben.
+    game.step(10.);
+    assert_eq!(game.wallet.energy, cycle_output + 26);
+    game.weather.cloud_cover = true;
+    game.wallet.u235 = 1;
+    game.act(GameAction::LoadOne);
+    game.act(GameAction::Launch);
+    assert!(!game.hit_moon());
+    assert!(game.hit_cloud());
+    assert!(!game.weather.cloud_present);
+    close(game.weather.solar_multiplier(), 1.);
+    assert!(!game.hit_cloud());
+}
+
+#[test]
+fn enabled_automation_waits_then_starts_and_repeats_charges_exactly_once() {
+    for kind in [BuildingKind::Centrifuge, BuildingKind::Reactor] {
+        let mut game = Game::default();
+        game.slots[0] = Some(Building::new(kind));
+        game.act(GameAction::Operate(0));
+        assert!(game.slots[0].unwrap().enabled);
+        assert!(!game.slots[0].unwrap().batch_active);
+        game.wallet.energy = CENTRIFUGE_ENERGY_COST * 2;
+        game.wallet.u238 = 1000;
+        game.wallet.u235 = 10;
+        game.step(0.1);
+        let b = game.slots[0].unwrap();
+        assert!(b.batch_active);
+        let paid = game.wallet.u238;
+        game.step(0.1);
+        assert_eq!(game.wallet.u238, paid);
+        game.step(b.batch_duration - 0.2);
+        assert!(game.slots[0].unwrap().batch_active);
+        let cost = if kind == BuildingKind::Reactor {
+            REACTOR_U238_COST
+        } else {
+            CENTRIFUGE_U238_COST
+        };
+        assert_eq!(game.wallet.u238, paid - cost);
+    }
+}
+
+#[test]
+fn nights_are_more_volatile_without_prescribing_a_daytime_direction() {
+    let mut day_movement = 0.;
+    let mut night_movement = 0.;
+    let mut day_rises = 0;
+    let mut day_falls = 0;
+    for seed in 1..=32 {
+        let mut day = Market::new(Difficulty::Normal, seed * 7919);
+        let mut night = Market::new(Difficulty::Normal, seed * 7919);
+        day.set_supply(1.);
+        night.set_supply(0.1);
+        for second in 0..1800 {
+            let before_day = day.price;
+            let before_night = night.price;
+            day.tick(1.);
+            night.tick(1.);
+            if second >= 60 {
+                let delta = day.price - before_day;
+                day_movement += delta.abs();
+                night_movement += (night.price - before_night).abs();
+                day_rises += usize::from(delta > 0.);
+                day_falls += usize::from(delta < 0.);
+            }
+        }
+    }
+    assert!(
+        night_movement > day_movement * 2.,
+        "Tag {day_movement}, Nacht {night_movement}"
+    );
+    let rising_share = day_rises as f64 / (day_rises + day_falls) as f64;
+    assert!(
+        (0.4..0.6).contains(&rising_share),
+        "Tag-Anteil steigender Ticks: {rising_share}"
+    );
+}
+
+#[test]
+fn browser_autopilot_always_hits_even_across_a_phase_boundary_without_render_frames() {
+    for (start, moon) in [
+        (WEATHER_DAY_SECONDS - 0.05, false),
+        (WEATHER_DAY_SECONDS + WEATHER_NIGHT_SECONDS - 0.05, true),
+    ] {
+        let mut game = Game {
+            browser_autopilot: true,
+            ..default()
+        };
+        game.weather.elapsed = start;
+        game.weather.cloud_present = !moon;
+        game.wallet.u235 = 2;
+        game.act(GameAction::LoadAll);
+        game.act(GameAction::Launch);
+        assert_eq!(game.mission.launches, 1);
+        assert!(game.mission.flight_total <= 5.);
+        game.step(2.); // Viele FixedUpdates ohne einen einzigen Darstellungsframe.
+        assert_eq!(game.mission.flight_remaining, 0.);
+        assert_eq!(game.mission.impacts, if moon { 1 } else { 0 });
+        assert_eq!(game.mission.cloud_impacts, if moon { 0 } else { 1 });
+        assert_eq!(
+            game.mission.moon_health,
+            if moon {
+                MOON_MAX_HEALTH - 20.
+            } else {
+                MOON_MAX_HEALTH
+            }
+        );
+        game.act(GameAction::Restart);
+        assert!(game.browser_autopilot);
+    }
 }

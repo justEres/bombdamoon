@@ -1,0 +1,2 @@
+// Gruppe 1 ist das Haupticon der EXE und wird auch vom Hauptfenster geladen.
+1 ICON "web/favicon.ico"

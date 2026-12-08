@@ -147,7 +147,6 @@ fn spawn_upgrade_menu(
         building.level,
         building.upgrade_cost(false),
         false,
-        building.batch_active,
         images,
     );
     if building.has_secondary_upgrade() {
@@ -162,7 +161,6 @@ fn spawn_upgrade_menu(
             building.secondary_level,
             building.upgrade_cost(true),
             true,
-            building.batch_active,
             images,
         );
     }
@@ -172,16 +170,9 @@ fn spawn_upgrade_menu(
     })
     .with_children(|row| {
         if building.kind != BuildingKind::Solar {
-            row.spawn(button(
-                if building.batch_active {
-                    "Läuft"
-                } else if building.kind == BuildingKind::Mine && building.enabled {
-                    "Stop"
-                } else {
-                    "Start"
-                },
-                GameAction::ToggleBuilding,
-            ));
+            // Der gemeinsame Caption-Refresh hält Schalter und Ressourcenstatus
+            // aktuell, ohne das Menü bei jedem Simulationsschritt neu aufzubauen.
+            row.spawn(button("", GameAction::ToggleBuilding));
         }
         row.spawn(button(
             format!("Abriss (+{:.0})", building.demolition_refund()),
@@ -196,17 +187,12 @@ fn spawn_upgrade_button(
     level: u32,
     cost: Option<u64>,
     secondary: bool,
-    batch_active: bool,
     images: &GameImages,
 ) {
-    let title = if batch_active {
-        format!("{name}: nach Chargenende")
-    } else {
-        cost.map_or_else(
-            || format!("{name}: Maximum ({MAX_LEVEL})"),
-            |value| format!("{name} {} → {}  |  {value}", level, level + 1),
-        )
-    };
+    let title = cost.map_or_else(
+        || format!("{name}: Maximum ({MAX_LEVEL})"),
+        |value| format!("{name} {} → {}  |  {value}", level, level + 1),
+    );
     menu.spawn(button(title, GameAction::Upgrade { secondary }))
         .with_children(|b| {
             if cost.is_some() {

@@ -14,5 +14,6 @@ fi
 export CARGO_BUILD_JOBS="${BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 # Trunk 0.21 interpretiert NO_COLOR=1 fälschlich als ungültigen booleschen Wert.
 env -u NO_COLOR trunk --color never build --release --cargo-profile web --dist "$project_dir/dist/web" --public-url ./ web/index.html
+python3 "$project_dir/scripts/version-leaderboard.py" "$project_dir/dist/web"
 echo 'Browser-Build: dist/web/'
 echo 'Lokal starten: python3 -m http.server 8080 --directory dist/web'

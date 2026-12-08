@@ -16,7 +16,16 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands, images: &GameImages) {
             ..super::panel_node()
         })
         .with_children(|hud| {
-            hud.spawn(label("RESSOURCEN", 11.0, ACCENT));
+            // Wetter teilt sich die vorhandene Kopfzeile mit dem Titel;
+            // Ressourcen und Markt behalten dadurch ihre festen Höhen.
+            hud.spawn(Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..default()
+            })
+            .with_children(|header| {
+                header.spawn(label("RESSOURCEN", 11.0, ACCENT));
+                header.spawn((label("", 10.0, ACCENT), LiveText::Weather));
+            });
             hud.spawn(Node {
                 display: Display::Grid,
                 grid_template_columns: RepeatedGridTrack::flex(4, 1.0),

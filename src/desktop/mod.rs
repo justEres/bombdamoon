@@ -1,11 +1,14 @@
 //! Echte transparente Desktop-Fenster, angelehnt an ~/coding/window-test.
 //! Linux: XWayland erlaubt absolute Fensterpositionen; natives Wayland nicht.
+#[cfg(target_os = "windows")]
+mod icon;
 mod motion;
+mod pointer;
 #[cfg(test)]
 mod tests;
 mod windows;
 
-use crate::{app_state::AppState, game::Game};
+use crate::game::Game;
 use bevy::prelude::*;
 
 pub struct DesktopPlugin;
@@ -15,63 +18,62 @@ impl Plugin for DesktopPlugin {
         if !app.is_plugin_added::<crate::effects::MoonEffectsPlugin>() {
             app.add_plugins(crate::effects::MoonEffectsPlugin);
         }
-        app.init_resource::<crate::visual_assets::GameImages>()
-            .init_resource::<motion::DesktopMotion>()
-            .add_systems(
-                Update,
-                (
-                    windows::spawn_moon,
-                    windows::sync_rocket,
-                    windows::promote_windows,
-                    motion::drag_windows,
-                    motion::move_windows,
-                    motion::rotate_rocket,
-                    refresh_labels,
-                )
-                    .chain(),
-            );
+        let native_pointer = app.is_plugin_added::<bevy::winit::WinitPlugin>();
+        app.insert_resource(pointer::DesktopPointer {
+            enabled: native_pointer,
+            ..default()
+        })
+        .init_resource::<crate::visual_assets::GameImages>()
+        .init_resource::<motion::DesktopMotion>()
+        .add_systems(
+            Update,
+            (
+                windows::spawn_sky,
+                windows::sync_rocket,
+                windows::promote_windows,
+                pointer::sample,
+                motion::drag_windows,
+                motion::move_windows,
+                windows::refresh_sky,
+                motion::rotate_rocket,
+                refresh_labels,
+            )
+                .chain()
+                .before(crate::effects::MoonEffectsSet),
+        );
+        #[cfg(target_os = "windows")]
+        app.add_systems(Update, icon::set_icon);
+        #[cfg(target_os = "linux")]
+        app.add_systems(
+            Update,
+            pointer::sync_input_shape.after(windows::refresh_sky),
+        );
     }
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 enum Companion {
-    Moon,
+    Sky,
     Rocket,
+    Cloud,
 }
 
 #[derive(Component)]
-struct CompanionLabel(Companion);
+struct CompanionLabel;
 
-fn refresh_labels(
-    game: Res<Game>,
-    state: Res<State<AppState>>,
-    mut labels: Query<(&CompanionLabel, &mut Text)>,
-) {
-    for (kind, mut text) in &mut labels {
-        let value = match kind.0 {
-            Companion::Moon => {
-                if game.mission.moon_health <= 0.0 {
-                    "MOND\nZERSPRENGT!".into()
-                } else {
-                    format!(
-                        "MOND\n{:.0} / {:.0} HP",
-                        game.mission.moon_health,
-                        crate::balance::MOON_MAX_HEALTH
-                    )
-                }
-            }
-            Companion::Rocket => {
-                if game.mission.flight_remaining > 0.0 {
-                    format!("RAKETE\nIm Flug\n{:.1}s", game.mission.flight_remaining)
-                } else if *state.get() == AppState::Won {
-                    "ZIEL\nZERSTÖRT".into()
-                } else {
-                    format!("RAKETE\n{} U235\nBereit", game.mission.cargo)
-                }
-            }
-        };
+fn refresh_labels(game: Res<Game>, mut labels: Query<&mut Text, With<CompanionLabel>>) {
+    let value = if game.mission.moon_health <= 0. {
+        "MOND\nZERSPRENGT!".into()
+    } else {
+        format!(
+            "MOND\n{:.0} / {:.0} HP",
+            game.mission.moon_health,
+            crate::balance::MOON_MAX_HEALTH
+        )
+    };
+    for mut text in &mut labels {
         if text.0 != value {
-            text.0 = value;
+            text.0.clone_from(&value);
         }
     }
 }

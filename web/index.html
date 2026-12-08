@@ -4,36 +4,97 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bomb da moon</title>
+  <link data-trunk rel="copy-file" href="favicon.ico">
+  <link rel="icon" href="./favicon.ico" sizes="any">
+  <meta name="referrer" content="no-referrer">
+  <link data-trunk rel="copy-file" href="leaderboard.js">
+  <script type="module" src="leaderboard.js"></script>
   <!-- Trunk baut denselben Rust-Einstiegspunkt für wasm32 statt für den Desktop.
        Assets inklusive Schrift sind bereits im WASM eingebettet. -->
   <link data-trunk rel="rust" href="../Cargo.toml" data-bin="bombdamoon" data-wasm-opt="3" data-initializer="initializer.js">
   <style>
     :root { color-scheme: dark; background: #261c17; color: #f4e0ba; }
-    body { margin: 0; padding: 20px; font: 15px system-ui, sans-serif; }
-    main { width: 1000px; margin: auto; }
+    body { margin: 0; padding: clamp(8px, 2vw, 20px); font: 15px system-ui, sans-serif; }
+    main { width: 100%; max-width: 1000px; min-width: 0; margin: auto; }
     h1 { font-size: 20px; margin: 0 0 12px; }
-    canvas { display: block; outline: none; box-shadow: 0 6px 28px #0008; }
+    canvas { display: block; width: 100% !important; height: auto !important; touch-action: none; outline: none; box-shadow: 0 6px 28px #0008; }
     .game-stage { position: relative; }
     #start-game {
       position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
       padding: 14px 28px; border: 2px solid #ffcc45; border-radius: 6px;
-      background: #65452c; color: #fff2d1; font: inherit; font-size: 20px; cursor: pointer;
+      background: #65452c; color: #fff2d1; font: inherit; font-size: clamp(14px, 2.5vw, 20px); cursor: pointer;
     }
     p { color: #c5ad88; }
-    @media (max-width: 1040px) { main { margin: 0; } }
+    #leaderboard { margin-top: 28px; padding: 20px; border: 2px solid #765133; border-radius: 6px; background: #422b1c; }
+    #leaderboard h2 { margin-top: 0; }
+    .board-controls, #score-form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    #score-form[hidden] { display: none; }
+    #score-form { margin: 18px 0; padding: 14px; background: #583b25; }
+    #score-summary { width: 100%; margin: 0; }
+    #leaderboard input, #leaderboard select, #leaderboard button { padding: 8px; border: 1px solid #a47743; border-radius: 4px; background: #342319; color: #f4e0ba; font: inherit; }
+    #leaderboard button { cursor: pointer; }
+    #leaderboard button:disabled { opacity: .6; cursor: default; }
+    #leaderboard table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    #leaderboard th { overflow-wrap: anywhere; }
+    #leaderboard th:first-child { width: 9%; }
+    #leaderboard th:nth-child(2) { width: 31%; }
+    #leaderboard th:nth-child(3) { width: 20%; }
+    #leaderboard th:nth-child(4), #leaderboard th:nth-child(5) { width: 20%; }
+    #leaderboard fieldset { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 8px; border: 1px solid #765133; }
+    #leaderboard fieldset label { display: inline-flex; gap: 5px; align-items: center; }
+    #leaderboard input[type="checkbox"] { width: 16px; height: 16px; padding: 0; margin: 0; accent-color: #ffcc45; }
+    #load-more-board { margin-top: 12px; }
+    #leaderboard th, #leaderboard td { padding: 9px; text-align: left; border-bottom: 1px solid #765133; }
+    #leaderboard th:last-child, #leaderboard td:last-child { text-align: right; }
+    #leaderboard input:focus-visible, #leaderboard button:focus-visible, #leaderboard select:focus-visible { outline: 2px solid #ffcc45; outline-offset: 2px; }
+    #leaderboard label { max-width: 100%; }
+    #leaderboard input { box-sizing: border-box; max-width: 100%; min-width: 0; }
+    #leaderboard td:nth-child(2) { overflow-wrap: anywhere; }
+    @media (max-width: 480px) {
+      #leaderboard { padding: 12px; }
+      #leaderboard th, #leaderboard td { padding: 7px 3px; font-size: 12px; }
+      #leaderboard td:nth-child(4), #leaderboard td:nth-child(5) { overflow-wrap: anywhere; }
+      #score-form { padding: 10px; }
+      #score-form label, #score-form button { width: 100%; }
+      #player-name { display: block; width: 100%; margin-top: 6px; }
+      .board-controls { gap: 8px; }
+    }
   </style>
 </head>
 <body>
   <main>
     <h1>Bomb da moon</h1>
     <p id="loading" role="status">Spiel wird geladen …</p>
-    <!-- Feste logische Auflösung wie im Desktop-Spiel. Kein CSS-Stretching:
-         dadurch stimmen Button-Flächen und Mauspositionen auch bei HiDPI. -->
+    <!-- Intrinsisch 1000×834; CSS skaliert die Ansicht proportional auf mobile
+         Bildschirme, ohne die logische Anordnung des Spiels umzubauen. -->
     <div class="game-stage">
-      <canvas id="bombdamoon" width="1000" height="750" tabindex="0" aria-label="Bomb da moon – Factory Game"></canvas>
+      <canvas id="bombdamoon" width="1000" height="834" tabindex="0" aria-label="Bomb da moon – Factory Game"></canvas>
       <button id="start-game" type="button" hidden>Spiel öffnen</button>
     </div>
     <p>Bauplatz wählen, Fabrik aufbauen und den Mond mit Uran-Raketen treffen.</p>
+    <section id="leaderboard" aria-labelledby="leaderboard-heading">
+      <h2 id="leaderboard-heading">Bestenliste</h2>
+      <div class="board-controls">
+        <fieldset><legend>Version anzeigen</legend>
+          <label><input type="checkbox" name="board-platform" value="browser" checked> Browser</label>
+          <label><input type="checkbox" name="board-platform" value="desktop" checked> Desktop</label>
+        </fieldset>
+        <fieldset><legend>Schwierigkeit anzeigen</legend>
+          <label><input type="checkbox" name="board-difficulty" value="easy" checked> Leicht</label>
+          <label><input type="checkbox" name="board-difficulty" value="normal" checked> Normal</label>
+          <label><input type="checkbox" name="board-difficulty" value="hard" checked> Schwer</label>
+        </fieldset>
+        <button id="refresh-board" type="button">Aktualisieren</button>
+      </div>
+      <form id="score-form" hidden>
+        <p id="score-summary" role="status"></p>
+        <label>Dein Name <input id="player-name" name="name" minlength="2" maxlength="24" autocomplete="nickname" required></label>
+        <button id="submit-score" type="submit">Ergebnis eintragen</button>
+      </form>
+      <p id="board-status" role="status">Bestenliste wird geladen …</p>
+      <table><thead><tr><th scope="col">Platz</th><th scope="col">Name</th><th scope="col">Zeit</th><th scope="col">Version</th><th scope="col">Schwierigkeit</th></tr></thead><tbody id="board-rows"></tbody></table>
+      <button id="load-more-board" type="button" hidden>Weitere Einträge anzeigen</button>
+    </section>
     <noscript>Dieses Spiel benötigt JavaScript und WebGL2.</noscript>
   </main>
 </body>

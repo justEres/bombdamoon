@@ -98,7 +98,7 @@ fn slot_label(game: &Game, index: usize) -> String {
             let status = if building.batch_active {
                 format!(
                     "Noch {:.1}s",
-                    (building.cycle_seconds() - building.progress).max(0.0)
+                    (building.batch_duration - building.progress).max(0.0)
                 )
             } else {
                 match building.kind {

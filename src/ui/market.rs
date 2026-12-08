@@ -130,7 +130,7 @@ fn spawn_chart(parent: &mut ChildSpawnerCommands) {
                 }
             }
             chart.spawn((
-                label("5s / Kerze", 10.0, MUTED),
+                label(format!("{CANDLE_SECONDS:.0}s / Kerze"), 10.0, MUTED),
                 Node {
                     position_type: PositionType::Absolute,
                     right: px(4),

@@ -130,8 +130,8 @@ sie nicht zusammendrücken; ihre Positionen werden pixelgerundet.
 
 Der Windows-Build prüft weiterhin die Grenze von **20.000.000 Bytes** für die
 mit UPX gepackte EXE einschließlich aller eingebetteten Assets.
-Gemessener Stand mit Musik: **12.748.288 Bytes (12,75 MB)**, Reserve **7,25 MB**.
-Die ungepackte Vergleichs-EXE hat 70,09 MB; verschickt wird `bombdamoon.exe`.
+Letzte Windows-Auslieferung vor dem Balancing-Polish: **14.064.640 Bytes (14,06 MB)**, Reserve **5,94 MB**.
+Die ungepackte Vergleichs-EXE hat 73,80 MB; verschickt wird `bombdamoon.exe`.
 
 
 ## Synology: Browser-Spiel und Windows-Download als Docker-Image
@@ -141,19 +141,65 @@ Die ungepackte Vergleichs-EXE hat 70,09 MB; verschickt wird `bombdamoon.exe`.
 ```
 
 Das Skript baut Windows und WASM parallel und erstellt ein `linux/amd64`-Image
-mit NGINX sowie ein komprimiertes Import-Archiv in `dist/docker/`.
+mit einem Rust-/Axum-Backend sowie ein komprimiertes Import-Archiv in `dist/docker/`.
 `SKIP_BUILDS=1 ./scripts/build-docker.sh` verpackt vorhandene Builds.
 Alle Assets und die Windows-EXE liegen im Image; das NAS benötigt keinen Compiler.
 
 `dist/docker/bombdamoon-web-amd64.tar.gz` im Synology Container Manager als
 Image importieren und den NAS-Port **48763** auf Container-Port **8080** abbilden.
-Alternativ die mitgelieferte `compose.yaml` als Projekt verwenden.
+Alternativ die mitgelieferte `compose.yaml` als Projekt verwenden. Sie bindet
+ein dauerhaftes Volume für das SQLite-Leaderboard unter `/data` ein.
 Das Spiel läuft unter `http://NAS-IP:48763`; die Startseite bietet den
 Windows-Download an (`/downloads/bombdamoon.exe`). Cloudflare-Tunnel-Origin:
 `http://NAS-IP:48763`. Bei einem separat laufenden Tunnel-Container ist
 `localhost` dessen eigener Container; dort NAS-IP oder ein gemeinsames Docker-Netz nutzen.
 
 Das Archiv ist mit gzip komprimiert. Zusätzlich werden HTML/JS/WASM mit
-vorberechneter HTTP-gzip-Kompression ausgeliefert; der aktuelle WASM-Download
-sinkt dadurch von **48,24 auf 11,77 MB**. Die EXE bleibt bereits mit UPX gepackt.
+vorberechneter HTTP-gzip-Kompression ausgeliefert; der zuletzt ausgelieferte WASM-Download
+sank dadurch von **48,24 auf 11,77 MB**. Die EXE bleibt bereits mit UPX gepackt.
 Ausführliche Import-/Startanleitung: [docker/README.md](docker/README.md).
+
+
+## Wetter-Update
+
+- Phasen je Modus: Leicht 50/50 s, Normal 45/45 s, Schwer 40/40 s.
+  Solar-Grundproduktion jetzt 2/s; davon Tag 100 %, Nacht 10 %, unter Wolke 30 %.
+  Die ersten drei vollen Tage und drei Tage nach einem Wolkentreffer sind
+  geschützt. Sonst 15 % Wolkenchance pro Tag; eine Wolke bleibt bis zum Abschuss. Der Kurs ist tagsüber ruhiger und nachts volatiler,
+  ohne eine vorgegebene Tages-/Nachtrichtung.
+- Desktop: Sonne und Mond wechseln sich im selben bewegten Himmelsfenster ab. Wolke wegziehen, um die
+  Sonne freizugeben; sie kehrt langsam zurück. Raketen folgen dem Mauszeiger,
+  wachsen mit der Uranladung und verfallen ohne Treffer nach 15 Sekunden.
+- Browser: zusätzliche Himmelsleiste mit Sonne/Mond; Wolke oben rechts.
+  Raketen treffen automatisch und benötigen keine Maussteuerung.
+- Zentrifuge/Reaktor: Automatik an/aus, Nachladen nur bei ausreichenden Vorräten.
+  Ausschalten beendet die bezahlte Charge regulär. Upgrades sind sofort kaufbar;
+  ihre Wirkung beginnt bei der nächsten Charge.
+- Nach einem Sieg lässt sich ein Name in die gemeinsame Bestenliste eintragen.
+  Checkboxen blenden Browser/Desktop und einzelne Schwierigkeitsgrade aus.
+  Eine Tabelle zeigt Zeiten, Version und Schwierigkeit; weitere Seiten halten
+  alle Einträge erreichbar.
+  Desktop verbindet sich mit `https://bombdamoon.hectorbogdan.com`, für lokale
+  Entwicklung überschreibbar über `BOMBDAMOON_SERVER_URL=http://localhost:48763`.
+  Offline bleibt das Spiel spielbar; für einen Eintrag ist ein Online-Start nötig.
+
+Details und prüfbare Startwerte: [docs/WEATHER_UPDATE.md](docs/WEATHER_UPDATE.md).
+Backend/API/Persistenz: [server/README.md](server/README.md).
+Neue Windows-/WASM-Artefakte und das Rust-Backend werden mit dem Docker-Skript
+zusammen ausgeliefert. Die öffentliche Website bleibt bis zum Import und
+Neuerstellen des NAS-Containers unverändert.
+
+
+## Aktueller Entwicklungsstand ohne neue Auslieferungs-Builds
+
+Sonne/Wolke verwenden transparente, verkleinerte Bildassets. Der Regler
+„Himmelsobjekt-Größe“ skaliert Mond, Sonne und Wolke einschließlich Trefferbereichen.
+Raketen-Ladebuttons tragen U235-Icons und Amber-Farben; Entladen ist blau, Abschuss
+orange/rot mit Raketenbild. Der Markt aktualisiert alle 0,5 s und bildet 3-s-Kerzen.
+
+- [Gemessenes Balancing](docs/BALANCING.md) und [vollständige Partien](docs/BALANCING_RESULTS.md)
+- [Kursanalyse mit langen Gesamtverläufen](docs/MARKET_ANALYSIS.md)
+- [Bilddateien, Master und verwendete Prompts](docs/ASSET_PROMPTS.md)
+
+Die vorhandenen Windows-/WASM-/Docker-Archive sind kein Build dieses neuen
+Quellstands. Für dieses Entwicklungsupdate werden keine Auslieferungen erzeugt.

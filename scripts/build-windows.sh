@@ -29,6 +29,7 @@ command -v cargo >/dev/null || fail 'Rust/Cargo fehlt: https://rustup.rs'
 command -v rustup >/dev/null || fail 'rustup fehlt: https://rustup.rs'
 command -v cargo-xwin >/dev/null || fail 'Bitte zuerst installieren: cargo install --locked cargo-xwin'
 command -v clang-cl >/dev/null || fail 'LLVM/Clang fehlt (unter Arch: sudo pacman -S clang llvm lld).'
+command -v "${WINDOWS_RESOURCE_COMPILER:-llvm-rc}" >/dev/null || fail 'Der Windows-Ressourcencompiler llvm-rc fehlt.'
 command -v python3 >/dev/null || fail 'python3 wird zum Verpacken benötigt.'
 cd -- "$project_dir"
 if ! rustup target list --installed | grep -Fxq "$target"; then
@@ -51,7 +52,7 @@ shutil.copy2(source, original)
 if packed:
     # Die Originaldatei bleibt für Performancevergleiche und Fehlersuche erhalten.
     # Kein --force: UPX soll inkompatible Dateien regulär ablehnen.
-    subprocess.run([upx, '--no-env', '--best', '--lzma', '--force-overwrite',
+    subprocess.run([upx, '--no-env', '--best', '--lzma', '--compress-icons=0', '--force-overwrite',
                     '-o', str(exe), str(original)], check=True)
     subprocess.run([upx, '--no-env', '-t', str(exe)], check=True)
 else:

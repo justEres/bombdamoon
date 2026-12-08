@@ -1,0 +1,24 @@
+[package]
+name = "bombdamoon-server"
+version = "0.2.0"
+edition = "2024"
+
+# Eigener, kleiner Server-Crate: der NAS-Container braucht kein Bevy und keine GPU.
+[dependencies]
+axum = "0.8.9"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.41.1", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+tower-http = { version = "0.6.11", features = ["fs", "set-header", "compression-gzip"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+tempfile = "3"
+http-body-util = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

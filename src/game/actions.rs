@@ -18,6 +18,7 @@ pub enum GameAction {
     LoadAll,
     Unload,
     Launch,
+    OpenLeaderboard,
     TogglePause,
     PlayTestSound,
     Restart,
@@ -83,9 +84,10 @@ impl Game {
                 self.mission.cargo >= 1
                     && self.mission.flight_remaining <= 0.0
                     && self.mission.moon_health > 0.0
+                    && (self.weather.is_night() || self.weather.cloud_present)
             }
             ChooseDifficulty(_) => !self.started,
-            TogglePause | PlayTestSound | Restart | ConfigureRun => true,
+            TogglePause | PlayTestSound | Restart | ConfigureRun | OpenLeaderboard => true,
         }
     }
 
@@ -93,46 +95,66 @@ impl Game {
         let Some(building) = self.slots.get(index).copied().flatten() else {
             return false;
         };
-        match building.kind {
-            BuildingKind::Solar => false,
-            BuildingKind::Mine => true,
-            BuildingKind::Centrifuge => {
-                !building.batch_active
-                    && self.wallet.energy >= CENTRIFUGE_ENERGY_COST
-                    && self.wallet.u238 >= CENTRIFUGE_U238_COST
-            }
-            BuildingKind::Reactor => {
-                !building.batch_active
-                    && self.wallet.u238 >= REACTOR_U238_COST
-                    && self.wallet.u235 >= REACTOR_U235_COST
-            }
-        }
+        building.kind != BuildingKind::Solar
     }
 
-    /// Nur hier werden Chargenkosten abgezogen. Ein Startknopf kann eine laufende
-    /// Charge nicht nochmals bezahlen; die Simulation schreibt danach nur Produktion gut.
+    /// Einschalten reserviert keine zukünftigen Ressourcen. Kann die erste Charge
+    /// sofort bezahlt werden, startet sie hier; sonst wartet der Automat darauf.
     fn operate(&mut self, index: usize) {
         let building = self.slots[index].as_mut().unwrap();
-        if building.kind == BuildingKind::Mine {
-            building.enabled = !building.enabled;
-            self.notify("Betriebszustand der Uranmine geändert.");
-            return;
+        building.enabled = !building.enabled;
+        let enabled = building.enabled;
+        let kind = building.kind;
+        if enabled && matches!(kind, BuildingKind::Centrifuge | BuildingKind::Reactor) {
+            self.try_start_batch(index);
+        }
+        self.notify(if kind == BuildingKind::Mine {
+            if enabled {
+                "Uranmine eingeschaltet."
+            } else {
+                "Uranmine ausgeschaltet."
+            }
+        } else if enabled {
+            "Automatik eingeschaltet; wartet bei fehlenden Ressourcen."
+        } else {
+            "Automatik ausgeschaltet; die bezahlte Charge läuft zu Ende."
+        });
+    }
+
+    /// Einziger Zahlungsweg für manuelle Erstcharge und automatische Folgecharge.
+    /// Zuerst vollständig prüfen, danach atomar zahlen und Stufenwerte einfrieren.
+    pub(super) fn try_start_batch(&mut self, index: usize) -> bool {
+        let Some(building) = self.slots[index] else {
+            return false;
+        };
+        if !building.enabled || building.batch_active {
+            return false;
         }
         match building.kind {
             BuildingKind::Centrifuge => {
+                if self.wallet.energy < CENTRIFUGE_ENERGY_COST
+                    || self.wallet.u238 < CENTRIFUGE_U238_COST
+                {
+                    return false;
+                }
                 self.wallet.energy -= CENTRIFUGE_ENERGY_COST;
                 self.wallet.u238 -= CENTRIFUGE_U238_COST;
             }
             BuildingKind::Reactor => {
+                if self.wallet.u238 < REACTOR_U238_COST || self.wallet.u235 < REACTOR_U235_COST {
+                    return false;
+                }
                 self.wallet.u238 -= REACTOR_U238_COST;
                 self.wallet.u235 -= REACTOR_U235_COST;
             }
-            _ => return,
+            _ => return false,
         }
-        building.enabled = true;
-        building.batch_active = true;
-        building.progress = 0.0;
-        self.notify("Eine Charge gestartet. Ressourcen wurden einmalig bezahlt.");
+        let batch = self.slots[index].as_mut().unwrap();
+        batch.batch_active = true;
+        batch.batch_level = batch.level;
+        batch.batch_duration = batch.cycle_seconds();
+        batch.progress = 0.;
+        true
     }
 
     /// Transaktionen zuerst prüfen, dann gemeinsam abbuchen und gutschreiben.
@@ -220,9 +242,23 @@ impl Game {
                 self.notify("Raketenladung zurück im Lager.");
             }
             Launch => {
+                self.mission.flying_cargo = self.mission.cargo;
                 self.mission.pending_damage = self.mission.cargo as f64 * ROCKET_DAMAGE_PER_U235;
                 self.mission.cargo = 0;
-                self.mission.flight_remaining = ROCKET_FLIGHT_SECONDS;
+                self.mission.target = if self.weather.is_night() {
+                    RocketTarget::Moon
+                } else {
+                    RocketTarget::Cloud
+                };
+                // Browser fliegt automatisch und erreicht sein sichtbares Ziel
+                // spätestens unmittelbar vor dem nächsten Phasenwechsel.
+                self.mission.flight_total = if self.browser_autopilot {
+                    let duration = self.weather.phase_seconds();
+                    (duration * (1. - f64::from(self.weather.phase_progress()))).clamp(0.1, 5.0)
+                } else {
+                    ROCKET_FLIGHT_SECONDS
+                };
+                self.mission.flight_remaining = self.mission.flight_total;
                 self.mission.launches += 1;
                 self.notify("Rakete gestartet!");
             }
@@ -240,15 +276,18 @@ impl Game {
                         .wrapping_add(0x9e37_79b9_7f4a_7c15)
                         .rotate_left(17)
                 };
+                let browser_autopilot = self.browser_autopilot;
                 *self = Self::new(difficulty, seed);
                 self.generation = generation;
+                self.browser_autopilot = browser_autopilot;
             }
+            OpenLeaderboard => self.leaderboard_requested = true,
             // Spielpause ist ein Bevy-State-Wechsel und wird im UI-Observer behandelt.
             TogglePause | PlayTestSound => {}
         }
         self.pending_sounds.push(match action {
             Select(_) | SetTradeMode(_) | ChooseDifficulty(_) | LoadOne | LoadAll | Unload
-            | Restart | ConfigureRun | PlayTestSound => SoundCue::Select,
+            | Restart | ConfigureRun | PlayTestSound | OpenLeaderboard => SoundCue::Select,
             Build(BuildingKind::Solar) => SoundCue::Solar,
             Build(_) => SoundCue::Place,
             Upgrade { .. } => SoundCue::Upgrade,

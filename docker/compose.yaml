@@ -5,6 +5,16 @@ services:
     restart: unless-stopped
     ports:
       - "48763:8080"
+    environment:
+      BIND_ADDR: "0.0.0.0:8080"
+      PUBLIC_DIR: "/app/public"
+      DATABASE_PATH: "/data/leaderboard/leaderboard.sqlite3"
+      PUID: "${PUID:-10001}"
+      PGID: "${PGID:-10001}"
+    volumes:
+      - leaderboard:/data
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777
+volumes:
+  leaderboard:

@@ -44,6 +44,9 @@ pub(super) enum LiveText {
     SelectionStatus,
     Pause,
     Mission,
+    Weather,
+    SolarOutput(u32),
+    SolarEfficiency,
 }
 
 pub(super) fn refresh(
@@ -57,13 +60,50 @@ pub(super) fn refresh(
     for (kind, mut text) in &mut labels {
         let value = match kind {
             LiveText::Mission => format!(
-                "{} · {:02}:{:02}    Mond: {:.0} HP    Rakete: {} U235",
+                "{} · {:02}:{:02}    Mond {:.0} HP    {} {} U235",
                 game.difficulty.name(),
                 game.elapsed_seconds as u64 / 60,
                 game.elapsed_seconds as u64 % 60,
                 game.mission.moon_health,
-                game.mission.cargo
+                if game.mission.flight_remaining > 0.0 {
+                    "Flug"
+                } else {
+                    "Ladung"
+                },
+                if game.mission.flight_remaining > 0.0 {
+                    game.mission.flying_cargo
+                } else {
+                    game.mission.cargo
+                }
             ),
+            LiveText::Weather => {
+                let night = game.weather.is_night();
+                let duration = game.weather.phase_seconds();
+                let remaining =
+                    (duration * (1.0 - f64::from(game.weather.phase_progress()))).ceil();
+                format!(
+                    "{} · {:.0}s · Solar {:.0}%",
+                    if night {
+                        "NACHT"
+                    } else if game.weather.cloud_cover {
+                        "BEWÖLKT"
+                    } else {
+                        "TAG"
+                    },
+                    remaining,
+                    game.weather.solar_multiplier() * 100.0
+                )
+            }
+            LiveText::SolarOutput(level) => format!(
+                "+{:.1}",
+                crate::balance::SOLAR_ENERGY_PER_SECOND as f64
+                    * f64::from(*level)
+                    * game.weather.solar_multiplier()
+            )
+            .replace('.', ","),
+            LiveText::SolarEfficiency => {
+                format!("({:.0}%)", game.weather.solar_multiplier() * 100.0)
+            }
             LiveText::Money => game.wallet.money.to_string(),
             LiveText::Energy => game.wallet.energy.to_string(),
             LiveText::U238 => game.wallet.u238.to_string(),
@@ -89,18 +129,9 @@ pub(super) fn refresh(
             },
             LiveText::Notice => game.notice.clone(),
             LiveText::Slot(index) => super::slot_label(&game, *index),
-            LiveText::SlotControl(index) => game.slots[*index].map_or(String::new(), |b| {
-                if b.batch_active {
-                    format!(
-                        "Läuft {:.0}s",
-                        (b.cycle_seconds() - b.progress).max(0.0).ceil()
-                    )
-                } else if b.kind == crate::game::BuildingKind::Mine && b.enabled {
-                    "Stop".into()
-                } else {
-                    "Start".into()
-                }
-            }),
+            LiveText::SlotControl(index) => {
+                game.slots[*index].map_or(String::new(), |b| operation_caption(&b))
+            }
             LiveText::Pause => match state.get() {
                 AppState::MainMenu => "Startmenü".into(),
                 AppState::Playing => "Pause".into(),
@@ -109,19 +140,55 @@ pub(super) fn refresh(
             },
             LiveText::SelectionStatus => match game.selected_building() {
                 None => String::new(),
-                Some(b) if b.batch_active => format!(
-                    "Verbleibend: {:.1}s",
-                    (b.cycle_seconds() - b.progress).max(0.0)
+                Some(b) if b.kind == crate::game::BuildingKind::Solar => format!(
+                    "Läuft immer · aktuell {:.0}% Sonnenleistung",
+                    game.weather.solar_multiplier() * 100.0
                 ),
-                Some(b) if b.kind == crate::game::BuildingKind::Solar => {
-                    "Läuft immer - ohne Verbrauch".into()
+                Some(b) if b.kind == crate::game::BuildingKind::Mine => {
+                    if b.enabled {
+                        "Betrieb AN · wartet bei fehlender Energie".into()
+                    } else {
+                        "Betrieb AUS".into()
+                    }
                 }
-                Some(b) if b.enabled => "Betrieb an - wartet bei fehlender Energie".into(),
-                Some(_) => "Start bereit, sobald die benötigten Ressourcen vorhanden sind".into(),
+                Some(b) if b.batch_active => format!(
+                    "Charge St. {} · {:.1}s übrig · {}",
+                    b.batch_level,
+                    (b.batch_duration - b.progress).max(0.0),
+                    if b.enabled {
+                        "Automatik AN"
+                    } else {
+                        "Automatik AUS · Charge endet regulär"
+                    }
+                ),
+                Some(b) if b.enabled => "Automatik AN · wartet auf Ressourcen".into(),
+                Some(_) => "Automatik AUS · einschalten für fortlaufende Chargen".into(),
             },
         };
         if text.0 != value {
             text.0 = value;
+        }
+    }
+}
+
+/// Ein Schalter beendet keine bereits bezahlte Charge. Seine Beschriftung zeigt
+/// deshalb die Automatik an, während der Status separat den Resttimer erklärt.
+pub(super) fn operation_caption(building: &crate::game::Building) -> String {
+    match building.kind {
+        crate::game::BuildingKind::Solar => String::new(),
+        crate::game::BuildingKind::Mine => {
+            if building.enabled {
+                "Stop".into()
+            } else {
+                "Start".into()
+            }
+        }
+        _ => {
+            if building.enabled {
+                "Auto: AN".into()
+            } else {
+                "Auto: AUS".into()
+            }
         }
     }
 }

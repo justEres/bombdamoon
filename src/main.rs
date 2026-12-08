@@ -13,6 +13,7 @@ mod bundled_assets;
 mod desktop;
 mod effects;
 mod game;
+mod leaderboard;
 mod sound;
 mod ui;
 mod visual_assets;
@@ -69,7 +70,10 @@ fn run_game() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Bomb da moon".into(),
+                #[cfg(not(target_arch = "wasm32"))]
                 resolution: (1000, 750).into(),
+                #[cfg(target_arch = "wasm32")]
+                resolution: (1000, 834).into(),
                 resizable: false,
                 // Verdeckte FIFO-Swapchains bremsten unter XWayland die gesamte
                 // App auf 1 FPS. Alle Fenster präsentieren deshalb ohne VSync-Wait.
@@ -93,6 +97,7 @@ fn run_game() {
             GameplayPlugin,
             sound::GameSoundPlugin,
             GameUiPlugin,
+            leaderboard::LeaderboardPlugin,
         ))
         .insert_state(app_state::AppState::MainMenu)
         .insert_resource(game::Game::new(

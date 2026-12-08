@@ -4,7 +4,9 @@ set -euo pipefail
 project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 output_dir="$project_dir/dist/docker"
 image="bombdamoon:web-amd64"
-base="${NGINX_IMAGE:-nginx:stable-alpine}"
+rust_image="${RUST_IMAGE:-rust:1-slim-bookworm}"
+runtime_image="${RUNTIME_IMAGE:-debian:bookworm-slim}"
+jobs="${BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 skip_builds="${SKIP_BUILDS:-0}"
 if [[ "${1:-}" == --help ]]; then
     printf 'Aufruf: %s\nStandard: Windows und WASM bauen, Docker-Image für linux/amd64 als tar.gz exportieren.\nSKIP_BUILDS=1 verwendet vorhandene dist/windows- und dist/web-Artefakte.\nAusgabe: dist/docker/; NAS-Port: 48763 -> Container-Port 8080.\n' "$0"
@@ -31,8 +33,13 @@ fi
 # Temporärer, isolierter Kontext: keine Rust-Caches oder Original-Assets ins Image.
 context_dir="$(mktemp -d "$output_dir/.context-XXXXXX")"
 trap 'rm -rf -- "$context_dir"' EXIT
-cp "$project_dir/docker/Dockerfile" "$project_dir/docker/nginx.conf" "$context_dir/"
+cp "$project_dir/docker/Dockerfile" "$project_dir/docker/entrypoint.sh" "$context_dir/"
+mkdir -p "$context_dir/server"
+cp "$project_dir/server/Cargo.toml" "$project_dir/server/Cargo.lock" "$context_dir/server/"
+cp -a "$project_dir/server/src" "$context_dir/server/"
 cp -a "$project_dir/dist/web" "$context_dir/public"
+# Auch bereits gebaute Browser-Dateien erhalten beim Verpacken einen Cache-Key.
+python3 "$project_dir/scripts/version-leaderboard.py" "$context_dir/public"
 mkdir -p "$context_dir/public/downloads"
 cp "$project_dir/dist/windows/bombdamoon.exe" "$context_dir/public/downloads/"
 python3 - "$context_dir/public" <<'PY'
@@ -52,8 +59,11 @@ for path in root.rglob('*'):
             path.with_name(path.name + '.gz').write_bytes(packed)
             print(f'{path.name}: {len(data):,} -> {len(packed):,} Bytes (HTTP gzip)')
 PY
-# Legacy-Builder ist auch ohne buildx-Plugin verfügbar; hier findet kein Rust-Build statt.
-DOCKER_BUILDKIT=0 docker build --platform linux/amd64 --build-arg "NGINX_IMAGE=$base" --tag "$image" "$context_dir"
+# Hier wird nur das kleine Backend gebaut. Spiel-/WASM-Builds liegen fertig vor.
+# Legacy-Builder funktioniert auch auf Rechnern ohne buildx-Plugin.
+DOCKER_BUILDKIT=0 docker build --platform linux/amd64 \
+    --build-arg "RUST_IMAGE=$rust_image" --build-arg "RUNTIME_IMAGE=$runtime_image" \
+    --build-arg "BUILD_JOBS=$jobs" --tag "$image" "$context_dir"
 archive="$output_dir/bombdamoon-web-amd64.tar.gz"
 docker save "$image" | gzip -n -9 > "$archive.tmp"
 mv "$archive.tmp" "$archive"

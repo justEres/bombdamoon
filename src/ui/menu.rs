@@ -117,6 +117,10 @@ fn spawn_results(panel: &mut ChildSpawnerCommands) {
             result.spawn(label("Fabrikauftrag abgeschlossen.", 14.0, MUTED));
             result.spawn((label("", 20.0, TEXT), MenuText::EndTime));
             result.spawn((label("", 18.0, TEXT), MenuText::EndDifficulty));
+            result.spawn(button(
+                "Bestenliste / Namen eintragen",
+                GameAction::OpenLeaderboard,
+            ));
             result.spawn(button("Neue Partie einrichten", GameAction::ConfigureRun));
         });
 }
@@ -124,7 +128,11 @@ fn spawn_results(panel: &mut ChildSpawnerCommands) {
 fn spawn_header(panel: &mut ChildSpawnerCommands) {
     panel.spawn((label("", 26.0, ACCENT), MenuText::Title));
     panel.spawn(label(
-        "Fabrik aufbauen. Strom handeln. Mond sprengen.",
+        if cfg!(target_arch="wasm32") {
+            "Tagsüber Solarstrom, nachts handeln.\nRaketen treffen automatisch: nachts Mond, tags Wolke."
+        } else {
+            "Tagsüber Solarstrom, nachts handeln.\nRaketen folgen der Maus: nachts Mond, tags Wolke."
+        },
         14.0,
         MUTED,
     ));
@@ -171,7 +179,7 @@ fn spawn_difficulty(panel: &mut ChildSpawnerCommands) {
     panel.spawn((label("", 12.0, MUTED), MenuText::Difficulty));
 }
 
-/// Audio und Mondgröße teilen die Optik, besitzen aber unabhängige Observer.
+/// Audio und Himmelsobjekt-Größe teilen die Optik, besitzen aber unabhängige Observer.
 fn spawn_volume_control(panel: &mut ChildSpawnerCommands, channel: SoundChannel, volume: f32) {
     panel.spawn((label("", 16.0, TEXT), MenuText::Volume(channel)));
     panel
@@ -371,7 +379,7 @@ pub(super) fn refresh(
                 channel.label(),
                 settings.level(*channel) * 100.0
             ),
-            MenuText::MoonSize => format!("Mondgröße: {:.0} %", moon.scale() * 100.0),
+            MenuText::MoonSize => format!("Himmelsobjekt-Größe: {:.0} %", moon.scale() * 100.0),
             MenuText::EndTime => {
                 let ticks = (game.elapsed_seconds * 10.0).round() as u64;
                 format!(

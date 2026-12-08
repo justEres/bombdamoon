@@ -1,4 +1,5 @@
 /target
 /dist
 .VSCodeCounter
-Cargo.lock
+/server/target/
+/server/data/
